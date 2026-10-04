@@ -257,6 +257,85 @@ class ScoringService
             'commentary'     => $d['commentary'] ?? ($d['comment'] ?? null),
         ];
     }
+    /**
+     * Complete synchronization of an innings: replaces all deliveries with the
+     * authoritative array sent by the phone, then completely rebuilds all
+     * scorecards and match statistics.
+     *
+     * @param  array<int, array<string, mixed>>  $deliveries
+     * @return array{count: int, innings: Innings, is_innings_over: bool}
+     */
+    public function syncFullDeliveries(int $inningsId, array $deliveries): array
+    {
+        $innings = Innings::with('match')->findOrFail($inningsId);
+        $match   = $innings->match;
+
+        $count = DB::transaction(function () use ($innings, $deliveries) {
+            BallByBallLog::where('innings_id', $innings->id)->delete();
+
+            $inserted = 0;
+            foreach ($deliveries as $delivery) {
+                BallByBallLog::create($this->normaliseDelivery($innings, $delivery));
+                $inserted++;
+            }
+
+            return $inserted;
+        });
+
+        $this->stats->rebuildInnings($innings);
+
+        $innings = $innings->fresh();
+        $over    = $this->isInningsOver($match, $innings);
+
+        if ($over && ! $innings->is_completed) {
+            $innings->update(['is_completed' => true]);
+            $innings = $innings->fresh();
+        } elseif (! $over && $innings->is_completed) {
+            $innings->update(['is_completed' => false]);
+            $innings = $innings->fresh();
+        }
+
+        Cache::forget("live_match_{$match->id}");
+
+        return [
+            'count'           => $count,
+            'innings'         => $innings,
+            'is_innings_over' => $over,
+        ];
+    }
+
+    public function updateDelivery(int $inningsId, string $uuid, array $data): ?BallByBallLog
+    {
+        $innings = Innings::with('match')->findOrFail($inningsId);
+        $ball = BallByBallLog::where('innings_id', $innings->id)->where('client_uuid', $uuid)->first();
+        if (! $ball) {
+            return null;
+        }
+
+        $normalized = $this->normaliseDelivery($innings, array_merge($ball->toArray(), $data));
+        $ball->update($normalized);
+
+        $this->stats->rebuildInnings($innings);
+        Cache::forget("live_match_{$innings->match_id}");
+
+        return $ball->fresh();
+    }
+
+    public function deleteDelivery(int $inningsId, string $uuid): bool
+    {
+        $innings = Innings::with('match')->findOrFail($inningsId);
+        $ball = BallByBallLog::where('innings_id', $innings->id)->where('client_uuid', $uuid)->first();
+        if (! $ball) {
+            return false;
+        }
+
+        $ball->delete();
+        $this->stats->rebuildInnings($innings);
+        Cache::forget("live_match_{$innings->match_id}");
+
+        return true;
+    }
+
 
     /** @return array{0:int, 1:int} */
     private function resolveBallPosition(Innings $innings, array $d, bool $isExtraDelivery): array

@@ -111,6 +111,9 @@ Route::prefix('v1')->middleware('throttle:api')->group(function () {
 
             Route::post('innings/{innings}/balls',        [ScoringController::class, 'recordBall']);
             Route::post('innings/{innings}/sync',         [ScoringController::class, 'syncBalls']);
+            Route::post('innings/{innings}/sync-full',    [ScoringController::class, 'syncFull']);
+            Route::put('innings/{innings}/balls/{uuid}',  [ScoringController::class, 'updateBall']);
+            Route::delete('innings/{innings}/balls/{uuid}', [ScoringController::class, 'deleteBall']);
             Route::delete('innings/{innings}/balls/last', [ScoringController::class, 'undoBall']);
         });
     });

@@ -314,6 +314,43 @@ class ScoringController extends Controller
             'innings' => new InningsResource($innings->fresh()->load(['battingTeam', 'bowlingTeam'])),
         ], 'Last ball undone.');
     }
+    public function syncFull(Request $request, Innings $innings): JsonResponse
+    {
+        $balls = $request->input('balls', []);
+        $result = $this->scoring->syncFullDeliveries($innings->id, $balls);
+
+        return ApiResponse::success([
+            'count'           => $result['count'],
+            'innings'         => new InningsResource($result['innings']->load(['battingTeam', 'bowlingTeam'])),
+            'is_innings_over' => $result['is_innings_over'],
+        ], "Synchronized {$result['count']} delivery(ies).");
+    }
+
+    public function updateBall(Request $request, Innings $innings, string $uuid): JsonResponse
+    {
+        $updated = $this->scoring->updateDelivery($innings->id, $uuid, $request->all());
+        if (! $updated) {
+            return ApiResponse::error('Delivery not found.', 404, [], 'ball_not_found');
+        }
+
+        return ApiResponse::success([
+            'ball'    => $updated,
+            'innings' => new InningsResource($innings->fresh()->load(['battingTeam', 'bowlingTeam'])),
+        ], 'Delivery updated.');
+    }
+
+    public function deleteBall(Innings $innings, string $uuid): JsonResponse
+    {
+        $deleted = $this->scoring->deleteDelivery($innings->id, $uuid);
+        if (! $deleted) {
+            return ApiResponse::error('Delivery not found.', 404, [], 'ball_not_found');
+        }
+
+        return ApiResponse::success([
+            'innings' => new InningsResource($innings->fresh()->load(['battingTeam', 'bowlingTeam'])),
+        ], 'Delivery deleted.');
+    }
+
 
     /** Full authoritative state for one match — used to resume a console. */
     public function state(CricketMatch $match): JsonResponse
