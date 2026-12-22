@@ -105,8 +105,8 @@
         </div>
 
         @foreach([
-            'orange_cap' => ['Orange Cap — Most Runs', 'total_runs',    'Runs'],
-            'purple_cap' => ['Purple Cap — Most Wickets', 'total_wickets','Wkts'],
+            'orange_cap' => ['Top Scorer — Most Runs', 'total_runs',    'Runs'],
+            'purple_cap' => ['Top Bowler — Most Wickets', 'total_wickets','Wkts'],
             'mvp'        => ['MVP Rankings', 'mvp_points', 'Pts'],
         ] as $key => [$title, $field, $col])
             <div class="rcl-card mb-3">

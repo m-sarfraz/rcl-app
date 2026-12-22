@@ -8,6 +8,8 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 
 class FinanceTransaction extends Model
 {
+    use Concerns\LogsActivity;
+
     use SoftDeletes;
 
     protected $fillable = [

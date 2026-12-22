@@ -8,9 +8,16 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Role extends Model
 {
-    protected $fillable = ['name', 'slug', 'display_name', 'description', 'is_system'];
+    use Concerns\LogsActivity;
 
-    protected $casts = ['is_system' => 'boolean'];
+    protected $fillable = ['name', 'slug', 'display_name', 'description', 'is_system', 'is_locked', 'is_default', 'team_scoped'];
+
+    protected $casts = [
+        'is_system'   => 'boolean',
+        'is_locked'   => 'boolean',
+        'is_default'  => 'boolean',
+        'team_scoped' => 'boolean',
+    ];
 
     public function permissions(): BelongsToMany
     {
@@ -25,5 +32,16 @@ class Role extends Model
     public function hasPermission(string $permission): bool
     {
         return $this->permissions->contains('name', $permission);
+    }
+
+    public function isSuperAdmin(): bool
+    {
+        return $this->name === 'super_admin';
+    }
+
+    /** The role every new sign-up gets. */
+    public static function defaultRole(): ?self
+    {
+        return static::where('is_default', true)->first() ?? static::where('name', 'fan')->first();
     }
 }

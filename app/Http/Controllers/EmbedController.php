@@ -141,6 +141,30 @@ class EmbedController extends Controller
             ->header('Cache-Control', 'public, max-age=5');
     }
 
+    /* ── Stream graphics G1–G9 ─────────────────────────────────── */
+
+    /** Transparent 1920×1080 page for an OBS / PRISM browser source. */
+    public function graphics(CricketMatch $match): Response
+    {
+        $html = view('embed.graphics', [
+            'match'    => $match,
+            'stateUrl' => route('embed.graphics.state', $match),
+            'initial'  => app(\App\Services\BroadcastService::class)->payload($match),
+        ])->render();
+
+        return response($html)
+            ->header('Content-Security-Policy', 'frame-ancestors *')
+            ->header('Cache-Control', 'no-store');
+    }
+
+    public function graphicsState(CricketMatch $match): JsonResponse
+    {
+        return response()
+            ->json(app(\App\Services\BroadcastService::class)->payload($match))
+            ->header('Access-Control-Allow-Origin', '*')
+            ->header('Cache-Control', 'no-store');
+    }
+
     /* ── The picture a social crawler grabs ────────────────────── */
 
     public function image(CricketMatch $match): StreamedResponse

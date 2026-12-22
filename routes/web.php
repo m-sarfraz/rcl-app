@@ -14,6 +14,10 @@ use App\Http\Controllers\Admin\NotificationController;
 use App\Http\Controllers\Admin\PlayerController;
 use App\Http\Controllers\Admin\PollController;
 use App\Http\Controllers\Admin\RoleController;
+use App\Http\Controllers\Admin\UserController;
+use App\Http\Controllers\Admin\ActivityLogController;
+use App\Http\Controllers\Admin\MatchHealthController;
+use App\Http\Controllers\Admin\PasswordController;
 use App\Http\Controllers\Admin\ScorecardController;
 use App\Http\Controllers\Admin\TeamController;
 use App\Http\Controllers\Admin\VccCabinetController;
@@ -77,11 +81,14 @@ Route::get('/api/match/{match}/live', [TournamentController::class, 'liveMatch']
 | transparent lower-third for a PRISM Live Studio / OBS browser source so a
 | Facebook Live stream carries the score, and a PNG for link previews.
 */
-Route::prefix('embed')->name('embed.')->group(function () {
+Route::prefix('embed')->name('embed.')->middleware('throttle:api')->group(function () {
     Route::get('oembed',                   [EmbedController::class, 'oembed'])->name('oembed');
     Route::get('match/{match}',            [EmbedController::class, 'widget'])->name('widget');
     Route::get('match/{match}/state.json', [EmbedController::class, 'state'])->name('state');
     Route::get('match/{match}/image.png',  [EmbedController::class, 'image'])->name('image');
+    // Stream graphics G1–G9: one transparent 1920×1080 browser source per match.
+    Route::get('match/{match}/graphics',      [EmbedController::class, 'graphics'])->name('graphics');
+    Route::get('match/{match}/graphics.json', [EmbedController::class, 'graphicsState'])->name('graphics.state');
 });
 Route::get('/share/{match}', [EmbedController::class, 'builder'])->name('share');
 
@@ -171,11 +178,14 @@ Route::prefix('admin')->name('admin.')->middleware(['admin'])->group(function ()
     // Banners
     Route::resource('banners', BannerController::class)->except(['show']);
 
-    // Roles & Users
+    // Access control — super admin only (as is all of /admin)
     Route::resource('roles', RoleController::class)->except(['show']);
-    Route::get('users',                   [RoleController::class, 'users'])->name('roles.users');
-    Route::patch('users/{user}/role',     [RoleController::class, 'assignRole'])->name('roles.assign');
-    Route::patch('users/{user}/toggle',   [RoleController::class, 'toggleUserStatus'])->name('roles.toggle-user');
+    Route::resource('users', UserController::class)->except(['show']);
+    Route::patch('users/{user}/toggle', [UserController::class, 'toggle'])->name('users.toggle');
+    Route::get('activity', [ActivityLogController::class, 'index'])->name('activity.index');
+    Route::get('health', [MatchHealthController::class, 'index'])->name('health.index');
+    Route::get('password', [PasswordController::class, 'edit'])->name('password.edit');
+    Route::put('password', [PasswordController::class, 'update'])->name('password.update');
 
     // Polls
     Route::resource('polls', PollController::class)->except(['show','edit','update']);
@@ -204,6 +214,4 @@ Route::prefix('admin')->name('admin.')->middleware(['admin'])->group(function ()
     // Site Settings
     Route::get('settings/meeting',     [SiteSettingController::class, 'meeting'])->name('settings.meeting');
     Route::post('settings/meeting',    [SiteSettingController::class, 'saveMeeting'])->name('settings.meeting.save');
-    Route::get('settings/scoring-key', [SiteSettingController::class, 'scoringKey'])->name('settings.scoring-key');
-    Route::post('settings/scoring-key',[SiteSettingController::class, 'saveScoringKey'])->name('settings.scoring-key.save');
 });

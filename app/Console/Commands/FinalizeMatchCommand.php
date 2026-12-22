@@ -26,7 +26,7 @@ class FinalizeMatchCommand extends Command
      *
      * @var string
      */
-    protected $description = 'Finalise a live match: resolves result, picks/assigns MOTM, updates edition stats, Orange/Purple cap & points table.';
+    protected $description = 'Finalise a live match: resolves result, picks/assigns MOTM, updates edition stats, top scorer / top bowler & points table.';
 
     public function handle(ScoringService $scoring): int
     {

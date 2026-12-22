@@ -8,71 +8,73 @@ use App\Models\Poll;
 use App\Models\PollOption;
 use App\Models\PollVote;
 use App\Support\ApiResponse;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class PollController extends Controller
 {
     /**
-     * Cast a vote.
-     *
-     * `poll_votes` has carried `ip_address` and `session_token` columns from
-     * day one and nothing ever wrote them, so the ballot could be stuffed in a
-     * loop. One vote per device token, falling back to IP.
+     * Cast a vote — signed-in users only, one vote per account per poll.
+     * A unique index (poll_id, user_id) backs the check, so two taps racing
+     * each other still produce exactly one vote.
      */
     public function vote(Request $request, Poll $poll): JsonResponse
     {
         $validated = $request->validate([
-            'option_id'    => 'required|integer|exists:poll_options,id',
-            'device_token' => 'nullable|string|max:100',
+            'option_id' => 'required|integer',
         ]);
 
         if (! $poll->is_active || ($poll->ends_at && $poll->ends_at->isPast())) {
-            return ApiResponse::error('This poll is closed.', 422, [], 'poll_closed');
+            return ApiResponse::error(__('polls.closed'), 422, [], 'poll_closed');
         }
 
-        $option = PollOption::findOrFail($validated['option_id']);
+        $option = PollOption::where('poll_id', $poll->id)->find($validated['option_id']);
 
-        if ((int) $option->poll_id !== (int) $poll->id) {
-            return ApiResponse::error('That option does not belong to this poll.', 422, [], 'invalid_option');
+        if (! $option) {
+            return ApiResponse::error(__('polls.invalid_option'), 422, [], 'invalid_option');
         }
 
-        $token = $validated['device_token'] ?? null;
-        $ip    = $request->ip();
+        $user = $request->user();
 
-        $already = PollVote::where('poll_id', $poll->id)
-            ->when($token, fn ($q) => $q->where('session_token', $token), fn ($q) => $q->where('ip_address', $ip))
-            ->first();
-
-        if ($already) {
-            return ApiResponse::error(
-                'You have already voted in this poll.',
-                409,
-                ['voted_option_id' => $already->poll_option_id],
-                'already_voted'
-            );
+        if ($already = PollVote::where('poll_id', $poll->id)->where('user_id', $user->id)->first()) {
+            return $this->alreadyVoted($already->poll_option_id);
         }
 
-        PollVote::create([
-            'poll_id'        => $poll->id,
-            'poll_option_id' => $option->id,
-            'user_id'        => $request->user()?->id,
-            'ip_address'     => $ip,
-            'session_token'  => $token,
-        ]);
+        try {
+            PollVote::create([
+                'poll_id'        => $poll->id,
+                'poll_option_id' => $option->id,
+                'user_id'        => $user->id,
+                'ip_address'     => $request->ip(),
+            ]);
+        } catch (QueryException) {
+            $existing = PollVote::where('poll_id', $poll->id)->where('user_id', $user->id)->value('poll_option_id');
 
-        $poll->load(['options' => fn ($q) => $q->withCount('votes')->orderBy('display_order')]);
+            return $this->alreadyVoted($existing);
+        }
 
-        return ApiResponse::success(
-            new PollResource($poll),
-            'Vote recorded.'
-        );
+        return ApiResponse::success($this->present($poll, $option->id), __('polls.recorded'));
     }
 
-    public function show(Poll $poll): JsonResponse
+    public function show(Request $request, Poll $poll): JsonResponse
+    {
+        $mine = ($user = $request->user('sanctum'))
+            ? PollVote::where('poll_id', $poll->id)->where('user_id', $user->id)->value('poll_option_id')
+            : null;
+
+        return ApiResponse::success($this->present($poll, $mine));
+    }
+
+    private function present(Poll $poll, ?int $myOptionId): array
     {
         $poll->load(['options' => fn ($q) => $q->withCount('votes')->orderBy('display_order')]);
 
-        return ApiResponse::success(new PollResource($poll));
+        return array_merge((new PollResource($poll))->resolve(), ['my_option_id' => $myOptionId]);
+    }
+
+    private function alreadyVoted(?int $optionId): JsonResponse
+    {
+        return ApiResponse::error(__('polls.already_voted'), 409, ['voted_option_id' => [$optionId]], 'already_voted');
     }
 }

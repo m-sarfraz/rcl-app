@@ -7,6 +7,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class PlayerSuspension extends Model
 {
+    use Concerns\LogsActivity;
+
     protected $fillable = [
         'player_id', 'fine_id', 'type', 'reason', 'start_date',
         'end_date', 'matches_suspended', 'is_active', 'issued_by',

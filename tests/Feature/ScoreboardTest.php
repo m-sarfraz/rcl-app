@@ -93,6 +93,7 @@ class ScoreboardTest extends TestCase
     {
         return array_merge([
             'client_uuid'    => (string) Str::uuid(),
+            'sequence'       => ++$this->seq,
             'batsman_id'     => $this->homeXI[0]->id,
             'non_striker_id' => $this->homeXI[1]->id,
             'bowler_id'      => $this->awayXI[8]->id,
@@ -103,12 +104,21 @@ class ScoreboardTest extends TestCase
         ], $overrides);
     }
 
+    private int $seq = 0;
+
+    private function syncBalls(int $inningsId, array $balls): array
+    {
+        return app(\App\Services\Scoring\BallSync::class)->sync(
+            \App\Models\Innings::findOrFail($inningsId), $balls, [], $this->userWithRole('scorer')
+        );
+    }
+
     private function play(array $balls): void
     {
         $innings = app(ScoringService::class)->startInnings(
             $this->match->id, $this->home->id, $this->away->id, 1
         );
-        app(ScoringService::class)->syncDeliveries($innings->id, $balls);
+        $this->syncBalls($innings->id, $balls);
     }
 
     private function snapshot(): array
@@ -232,7 +242,7 @@ class ScoreboardTest extends TestCase
         $first = app(ScoringService::class)->startInnings(
             $this->match->id, $this->home->id, $this->away->id, 1
         );
-        app(ScoringService::class)->syncDeliveries($first->id, [
+        $this->syncBalls($first->id, [
             $this->ball(1, 1, ['runs_scored' => 6, 'is_six' => true]),
         ]);
         $first->fresh()->update(['is_completed' => true]);
@@ -240,7 +250,7 @@ class ScoreboardTest extends TestCase
         $second = app(ScoringService::class)->startInnings(
             $this->match->id, $this->away->id, $this->home->id, 2, 7
         );
-        app(ScoringService::class)->syncDeliveries($second->id, [
+        $this->syncBalls($second->id, [
             $this->ball(1, 1, [
                 'batsman_id' => $this->awayXI[0]->id,
                 'non_striker_id' => $this->awayXI[1]->id,
@@ -313,7 +323,7 @@ class ScoreboardTest extends TestCase
         $this->assertSame($first, $second, 'Nothing moved, so the widget should not repaint.');
 
         $innings = $this->match->innings()->first();
-        app(ScoringService::class)->syncDeliveries($innings->id, [$this->ball(1, 2, ['runs_scored' => 4, 'is_four' => true])]);
+        $this->syncBalls($innings->id, [$this->ball(1, 2, ['runs_scored' => 4, 'is_four' => true])]);
 
         $this->assertNotSame($first, $this->snapshot()['revision']);
     }

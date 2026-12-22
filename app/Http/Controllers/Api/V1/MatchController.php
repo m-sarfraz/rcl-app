@@ -79,7 +79,7 @@ class MatchController extends Controller
         $recentBalls = $current
             ? BallByBallLog::where('innings_id', $current->id)
                 ->with(['batsman', 'bowler'])
-                ->orderByDesc('id')->limit(24)->get()->reverse()->values()
+                ->inOrder('desc')->limit(24)->get()->reverse()->values()
             : collect();
 
         $striker = $nonStriker = $bowler = null;
@@ -138,7 +138,7 @@ class MatchController extends Controller
         $balls = BallByBallLog::where('innings_id', $inningsId)
             ->where('match_id', $match->id)
             ->with(['batsman', 'bowler'])
-            ->orderByDesc('id')
+            ->inOrder('desc')
             ->get();
 
         return ApiResponse::success(BallResource::collection($balls));

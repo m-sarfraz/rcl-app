@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\BannerResource;
 use App\Http\Resources\EditionResource;
 use App\Http\Resources\MatchResource;
+use App\Http\Resources\PlayerStatResource;
 use App\Http\Resources\PollResource;
 use App\Http\Resources\TeamResource;
 use App\Http\Resources\VccMemberResource;
@@ -17,14 +18,14 @@ use App\Models\Poll;
 use App\Models\SiteSetting;
 use App\Models\Team;
 use App\Models\VccCabinet;
-use App\Services\ScoringAccessService;
 use Illuminate\Http\JsonResponse;
+use App\Services\MatchStatisticsService;
 use App\Support\ApiResponse;
 
 class HomeController extends Controller
 {
     /** One round-trip that fills the entire home screen. */
-    public function index(): JsonResponse
+    public function index(MatchStatisticsService $stats): JsonResponse
     {
         $currentEdition = Edition::where('is_current', true)
             ->withCount(['matches', 'teams'])
@@ -67,6 +68,8 @@ class HomeController extends Controller
             'vcc_members'      => VccMemberResource::collection(VccCabinet::active()->limit(8)->get()),
             'banners'          => BannerResource::collection(Banner::active()->get()),
             'ticker'           => $this->tickerItems(),
+            // Top 3 of the headline boards for the home screen (cached by the service).
+            'leaders'          => $this->leaders($stats, $currentEdition?->id),
         ]);
     }
 
@@ -76,16 +79,16 @@ class HomeController extends Controller
     }
 
     /** Public app configuration — nothing secret ever goes in here. */
-    public function settings(ScoringAccessService $access): JsonResponse
+    public function settings(): JsonResponse
     {
         return ApiResponse::success([
             'league_name'         => 'Royal Champions League',
             'governing_body'      => 'Village Cricket Council',
             'ball_fraction'       => 0.17,
             'ball_fraction_note'  => 'VCC house rule: one ball counts as 0.17 of an over.',
-            'scoring_configured'  => $access->isConfigured(),
-            'passkey_length'      => 10,
             'meeting_notice'      => SiteSetting::get('meeting_content', ''),
+            'min_app_version'     => config('rcl.min_app_version'),
+            'download_url'        => config('rcl.app_download_url'),
             'current_edition_id'  => Edition::where('is_current', true)->value('id'),
         ]);
     }
@@ -103,5 +106,19 @@ class HomeController extends Controller
                 'message' => $n->message,
                 'type'    => $n->type,
             ])->all();
+    }
+
+    private function leaders(MatchStatisticsService $stats, ?int $editionId): array
+    {
+        if (! $editionId) {
+            return ['top_scorers' => [], 'top_bowlers' => []];
+        }
+
+        $boards = $stats->leaderboards($editionId);
+
+        return [
+            'top_scorers' => PlayerStatResource::collection(collect($boards['orange_cap'] ?? [])->take(3)),
+            'top_bowlers' => PlayerStatResource::collection(collect($boards['purple_cap'] ?? [])->take(3)),
+        ];
     }
 }

@@ -8,6 +8,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class DemeritPoint extends Model
 {
+    use Concerns\LogsActivity;
+
     use HasFactory;
 
     public const THRESHOLD_BAN = 3;

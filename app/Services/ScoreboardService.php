@@ -116,7 +116,7 @@ class ScoreboardService
         // One pass over the log feeds the partnership, the last wicket, the
         // over strip and the recent-overs summary.
         $balls = BallByBallLog::where('innings_id', $innings->id)
-            ->orderBy('id')
+            ->inOrder()
             ->get();
 
         $last       = $balls->last();

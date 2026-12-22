@@ -26,7 +26,7 @@ class AdminAuthController extends Controller
             abort(404);
         }
 
-        if (Auth::check() && Auth::user()->isAdmin()) {
+        if (Auth::check() && Auth::user()->isSuperAdmin()) {
             return redirect()->route('admin.dashboard');
         }
 
@@ -44,20 +44,24 @@ class AdminAuthController extends Controller
             'password' => 'required|string',
         ]);
 
-        if (Auth::attempt($credentials, $request->boolean('remember'))) {
+        $credentials['email'] = mb_strtolower(trim($credentials['email']));
+
+        if (Auth::attempt($credentials, false)) {
             $user = Auth::user();
 
-            if (!$user->isAdmin()) {
+            // Dashboard is super admin only; everyone else works in the app.
+            // Same message as a wrong password, so it reveals nothing.
+            if (! $user->isSuperAdmin() || ! $user->is_active) {
                 Auth::logout();
-                return back()->withErrors(['email' => 'Access denied. Admin account required.']);
-            }
+                $request->session()->invalidate();
 
-            if (!$user->is_active) {
-                Auth::logout();
-                return back()->withErrors(['email' => 'Your account is inactive.']);
+                return back()->withErrors(['email' => 'Invalid credentials.'])->withInput($request->only('email'));
             }
 
             $request->session()->regenerate();
+            $user->forceFill(['last_login_at' => now()])->saveQuietly();
+            \App\Support\Audit::log('login', $user, 'Signed in to the dashboard');
+
             return redirect()->intended(route('admin.dashboard'));
         }
 

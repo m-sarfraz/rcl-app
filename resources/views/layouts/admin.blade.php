@@ -150,6 +150,20 @@
             #sidebar.open { transform: translateX(0); }
             #topbar, #main-content { margin-left: 0; left: 0; }
         }
+        details.emergency > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: .4rem; }
+        details.emergency > summary::-webkit-details-marker { display: none; }
+        details.emergency > summary::after { content: '▸'; margin-left: auto; padding-right: 1.25rem; transition: transform .15s; }
+        details.emergency[open] > summary::after { transform: rotate(90deg); }
+        .emergency-note { font-size: .68rem; color: var(--rcl-muted); padding: 0 1.5rem .5rem; line-height: 1.35; }
+        #sidebar .nav-link-sm { font-size: .8rem; padding-top: .35rem; padding-bottom: .35rem; }
+        .perm-group { border: 1px solid var(--rcl-border); border-radius: 12px; padding: .9rem 1rem; margin-bottom: .9rem; background: var(--rcl-surface2); }
+        .perm-group h6 { font-size: .74rem; font-weight: 700; color: var(--rcl-gold); text-transform: uppercase; letter-spacing: .06em; margin: 0 0 .6rem; display: flex; align-items: center; }
+        .perm-item { display: flex; gap: .6rem; align-items: flex-start; padding: .5rem .55rem; border-radius: 8px; cursor: pointer; }
+        .perm-item:hover { background: rgba(255,255,255,.03); }
+        .perm-item input { width: 17px; height: 17px; margin-top: .1rem; accent-color: var(--rcl-primary); flex-shrink: 0; }
+        .perm-item b { font-size: .82rem; font-weight: 600; display: block; color: var(--rcl-text); }
+        .perm-item small { font-size: .72rem; color: var(--rcl-muted); line-height: 1.35; display: block; }
+        .perm-item code { font-size: .65rem; color: var(--rcl-muted); }
     </style>
 
     @stack('styles')
@@ -165,76 +179,56 @@
         </div>
     </div>
 
+    @php
+        $emergency = request()->routeIs('admin.editions.*','admin.matches.*','admin.polls.*','admin.teams.*','admin.players.*','admin.captains.*','admin.demerit-points.*','admin.fines.*','admin.banned-bowlers.*','admin.finance.*','admin.vcc.*','admin.sponsors.*','admin.notifications.*','admin.banners.*','admin.scorecard.*');
+    @endphp
     <nav class="py-2 flex-1">
-        <div class="nav-section-label">Main</div>
         <a href="{{ route('admin.dashboard') }}" class="nav-link {{ request()->routeIs('admin.dashboard') ? 'active' : '' }}">
             <i class="bi bi-speedometer2"></i> Dashboard
         </a>
-
-        <div class="nav-section-label mt-2">Tournament</div>
-        <a href="{{ route('admin.editions.index') }}" class="nav-link {{ request()->routeIs('admin.editions.*') ? 'active' : '' }}">
-            <i class="bi bi-trophy"></i> Editions
+        <a href="{{ route('admin.users.index') }}" class="nav-link {{ request()->routeIs('admin.users.*') ? 'active' : '' }}">
+            <i class="bi bi-people-fill"></i> Users
         </a>
-        <a href="{{ route('admin.matches.index') }}" class="nav-link {{ request()->routeIs('admin.matches.*') ? 'active' : '' }}">
-            <i class="bi bi-calendar2-event"></i> Matches
-        </a>
-        <a href="{{ route('admin.polls.index') }}" class="nav-link {{ request()->routeIs('admin.polls.*') ? 'active' : '' }}">
-            <i class="bi bi-bar-chart"></i> Polls
-        </a>
-
-        <div class="nav-section-label mt-2">Roster</div>
-        <a href="{{ route('admin.teams.index') }}" class="nav-link {{ request()->routeIs('admin.teams.*') ? 'active' : '' }}">
-            <i class="bi bi-shield-fill"></i> Teams
-        </a>
-        <a href="{{ route('admin.players.index') }}" class="nav-link {{ request()->routeIs('admin.players.*') ? 'active' : '' }}">
-            <i class="bi bi-people-fill"></i> Players
-        </a>
-        <a href="{{ route('admin.captains.index') }}" class="nav-link {{ request()->routeIs('admin.captains.*') ? 'active' : '' }}">
-            <i class="bi bi-star-fill"></i> Captains
-        </a>
-
-        <div class="nav-section-label mt-2">Disciplinary</div>
-        <a href="{{ route('admin.demerit-points.index') }}" class="nav-link {{ request()->routeIs('admin.demerit-points.*') ? 'active' : '' }}">
-            <i class="bi bi-shield-slash-fill"></i> Demerit Points
-        </a>
-        <a href="{{ route('admin.fines.index') }}" class="nav-link {{ request()->routeIs('admin.fines.*') ? 'active' : '' }}">
-            <i class="bi bi-exclamation-triangle-fill"></i> Fines
-        </a>
-        <a href="{{ route('admin.banned-bowlers.index') }}" class="nav-link {{ request()->routeIs('admin.banned-bowlers.*') ? 'active' : '' }}">
-            <i class="bi bi-slash-circle-fill"></i> Banned Bowlers
-        </a>
-        <a href="{{ route('admin.finance.index') }}" class="nav-link {{ request()->routeIs('admin.finance.*') ? 'active' : '' }}">
-            <i class="bi bi-cash-stack"></i> Finance
-        </a>
-
-        <div class="nav-section-label mt-2">VCC</div>
-        <a href="{{ route('admin.vcc.index') }}" class="nav-link {{ request()->routeIs('admin.vcc.*') ? 'active' : '' }}">
-            <i class="bi bi-person-badge-fill"></i> VCC Cabinet
-        </a>
-        <a href="{{ route('admin.sponsors.index') }}" class="nav-link {{ request()->routeIs('admin.sponsors.*') ? 'active' : '' }}">
-            <i class="bi bi-award-fill"></i> Sponsors
-        </a>
-        <a href="{{ route('admin.notifications.index') }}" class="nav-link {{ request()->routeIs('admin.notifications.*') ? 'active' : '' }}">
-            <i class="bi bi-megaphone-fill"></i> Notifications
-        </a>
-        <a href="{{ route('admin.banners.index') }}" class="nav-link {{ request()->routeIs('admin.banners.*') ? 'active' : '' }}">
-            <i class="bi bi-image-fill"></i> Banners
-        </a>
-
-        <div class="nav-section-label mt-2">Settings</div>
-        <a href="{{ route('admin.settings.meeting') }}" class="nav-link {{ request()->routeIs('admin.settings.meeting*') ? 'active' : '' }}">
-            <i class="bi bi-megaphone-fill"></i> Meeting Notice
-        </a>
-        <a href="{{ route('admin.settings.scoring-key') }}" class="nav-link {{ request()->routeIs('admin.settings.scoring-key*') ? 'active' : '' }}">
-            <i class="bi bi-broadcast"></i> Scoring Key
-        </a>
-
-        <div class="nav-section-label mt-2">System</div>
         <a href="{{ route('admin.roles.index') }}" class="nav-link {{ request()->routeIs('admin.roles.*') ? 'active' : '' }}">
-            <i class="bi bi-shield-lock-fill"></i> Roles & Users
+            <i class="bi bi-shield-lock-fill"></i> Roles &amp; Permissions
         </a>
-        <a href="/" target="_blank" class="nav-link">
-            <i class="bi bi-box-arrow-up-right"></i> View Site
+        <a href="{{ route('admin.health.index') }}" class="nav-link {{ request()->routeIs('admin.health.*') ? 'active' : '' }}">
+            <i class="bi bi-heart-pulse-fill"></i> Match Health
+        </a>
+        <a href="{{ route('admin.activity.index') }}" class="nav-link {{ request()->routeIs('admin.activity.*') ? 'active' : '' }}">
+            <i class="bi bi-clock-history"></i> Activity Log
+        </a>
+        <a href="{{ route('admin.settings.meeting') }}" class="nav-link {{ request()->routeIs('admin.settings.*') ? 'active' : '' }}">
+            <i class="bi bi-gear-fill"></i> Settings
+        </a>
+
+        <details class="emergency" {{ $emergency ? 'open' : '' }}>
+            <summary class="nav-section-label mt-3"><i class="bi bi-life-preserver"></i> Emergency tools</summary>
+            <div class="emergency-note">Everyday management now happens in the app. Use these only when the app can’t.</div>
+            @foreach ([
+                ['admin.editions.index', 'admin.editions.*', 'bi-trophy', 'Editions'],
+                ['admin.matches.index', 'admin.matches.*', 'bi-calendar2-event', 'Matches'],
+                ['admin.teams.index', 'admin.teams.*', 'bi-shield-fill', 'Teams'],
+                ['admin.players.index', 'admin.players.*', 'bi-person-fill', 'Players'],
+                ['admin.captains.index', 'admin.captains.*', 'bi-star-fill', 'Captains'],
+                ['admin.fines.index', 'admin.fines.*', 'bi-exclamation-triangle-fill', 'Fines'],
+                ['admin.demerit-points.index', 'admin.demerit-points.*', 'bi-shield-slash-fill', 'Demerit points'],
+                ['admin.banned-bowlers.index', 'admin.banned-bowlers.*', 'bi-slash-circle-fill', 'Banned bowlers'],
+                ['admin.finance.index', 'admin.finance.*', 'bi-cash-stack', 'Finance'],
+                ['admin.vcc.index', 'admin.vcc.*', 'bi-person-badge-fill', 'VCC cabinet'],
+                ['admin.sponsors.index', 'admin.sponsors.*', 'bi-award-fill', 'Sponsors'],
+                ['admin.polls.index', 'admin.polls.*', 'bi-bar-chart', 'Polls'],
+                ['admin.notifications.index', 'admin.notifications.*', 'bi-megaphone-fill', 'Ticker notices'],
+                ['admin.banners.index', 'admin.banners.*', 'bi-image-fill', 'Banners'],
+            ] as [$route, $pattern, $icon, $label])
+                <a href="{{ route($route) }}" class="nav-link nav-link-sm {{ request()->routeIs($pattern) ? 'active' : '' }}">
+                    <i class="bi {{ $icon }}"></i> {{ $label }}
+                </a>
+            @endforeach
+        </details>
+
+        <a href="/" target="_blank" rel="noopener" class="nav-link mt-2">
+            <i class="bi bi-box-arrow-up-right"></i> View site
         </a>
     </nav>
 

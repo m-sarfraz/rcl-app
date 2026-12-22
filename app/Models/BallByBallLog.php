@@ -12,7 +12,7 @@ class BallByBallLog extends Model
         'over_number', 'ball_number', 'runs_scored', 'is_wicket', 'wicket_type', 'out_player_id',
         'fielder_id', 'is_wide', 'is_no_ball', 'is_bye', 'is_leg_bye', 'is_penalty',
         'extra_runs', 'is_four', 'is_six', 'batting_team_score_after',
-        'batting_team_wickets_after', 'commentary',
+        'batting_team_wickets_after', 'commentary', 'sequence', 'scored_by', 'source',
     ];
 
     protected $casts = [
@@ -24,7 +24,18 @@ class BallByBallLog extends Model
         'is_penalty' => 'boolean',
         'is_four' => 'boolean',
         'is_six' => 'boolean',
+        'sequence' => 'integer',
     ];
+
+    /**
+     * Bowling order. `sequence` is the order on the scorer's phone; ids only
+     * reflect arrival order, which a slow network scrambles.
+     */
+    public function scopeInOrder(\Illuminate\Database\Eloquent\Builder $query, string $direction = 'asc'): void
+    {
+        $query->orderByRaw('COALESCE(sequence, 2147483647) '.($direction === 'desc' ? 'desc' : 'asc'))
+            ->orderBy('id', $direction === 'desc' ? 'desc' : 'asc');
+    }
 
     public function innings(): BelongsTo
     {

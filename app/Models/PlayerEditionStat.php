@@ -17,7 +17,10 @@ class PlayerEditionStat extends Model
         'total_catches', 'total_run_outs', 'total_stumpings', 'mvp_count', 'mvp_points',
         'balls_faced', 'not_outs', 'runs_conceded', 'balls_bowled',
         'best_bowling_wickets', 'best_bowling_runs',
+        'highest_score_not_out', 'highest_score_balls', 'batting_dots', 'dot_balls', 'three_wicket_hauls',
     ];
+
+    protected $casts = ['highest_score_not_out' => 'boolean'];
 
     public function player(): BelongsTo
     {

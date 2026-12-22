@@ -10,6 +10,8 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Player extends Model
 {
+    use Concerns\LogsActivity;
+
     use SoftDeletes;
 
     protected $fillable = [

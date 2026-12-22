@@ -9,13 +9,15 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 
 class CricketMatch extends Model
 {
+    use Concerns\LogsActivity;
+
     use SoftDeletes;
 
     protected $table = 'cricket_matches';
 
     protected $fillable = [
         'edition_id', 'home_team_id', 'away_team_id', 'match_number', 'match_type',
-        'venue', 'scheduled_at', 'status', 'overs_per_side', 'toss_winner_id',
+        'venue', 'scheduled_at', 'status', 'overs_per_side', 'players_per_side', 'toss_winner_id',
         'toss_decision', 'winner_id', 'result_type', 'result_margin',
         'result_description', 'umpire1_id', 'umpire2_id', 'scorer_id',
         'man_of_match_player_id', 'is_super_over', 'notes',
@@ -26,6 +28,8 @@ class CricketMatch extends Model
         'scheduled_at'  => 'datetime',
         'finalized_at'  => 'datetime',
         'is_super_over' => 'boolean',
+        'players_per_side' => 'integer',
+        'scoring_heartbeat_at' => 'datetime',
     ];
 
     public function edition(): BelongsTo

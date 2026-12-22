@@ -22,7 +22,7 @@ class DatabaseSeeder extends Seeder
     {
         $this->call([
             /* ── Access control ─────────────────────────── */
-            RoleSeeder::class,
+            AccessControlSeeder::class,
             SuperAdminSeeder::class,
 
             /* ── System settings, incl. the scoring passkey ─ */
@@ -60,8 +60,7 @@ class DatabaseSeeder extends Seeder
         $this->command?->newLine();
         $this->command?->info('🏏  Royal Champions League database ready.');
         $this->command?->line('    Admin login   : /admin/auth/'.config('app.admin_access_token'));
-        $this->command?->line('    Credentials   : superadmin@rcl.com / RCL@SuperAdmin#2024');
-        $this->command?->line('    Scoring key   : '.\App\Models\SiteSetting::get('scoring_secret_key'));
+        $this->command?->line('    Super admin   : '.config('rcl.super_admin.email').' (password from .env)');
         $this->command?->line('    Mobile API    : '.url('/api/v1'));
     }
 }

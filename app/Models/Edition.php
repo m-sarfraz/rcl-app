@@ -10,6 +10,8 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Edition extends Model
 {
+    use Concerns\LogsActivity;
+
     use SoftDeletes;
 
     protected $fillable = [

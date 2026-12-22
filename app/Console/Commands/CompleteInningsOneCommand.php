@@ -55,7 +55,7 @@ class CompleteInningsOneCommand extends Command
             $this->warn("Innings 1 already has {$legalBalls} legal balls (10.0 overs) and is completed.");
         } else {
             // Last delivery to get striker & bowler
-            $lastBall = BallByBallLog::where('innings_id', $inn1->id)->orderByDesc('id')->first();
+            $lastBall = BallByBallLog::where('innings_id', $inn1->id)->inOrder('desc')->first();
             $bowlerId = $lastBall ? $lastBall->bowler_id : 420;
             $strikerId = $lastBall ? ($lastBall->non_striker_id ?: $lastBall->batsman_id) : 143;
             $nonStrikerId = $lastBall ? $lastBall->batsman_id : 146;

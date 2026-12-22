@@ -12,7 +12,6 @@ use App\Models\PlayerEditionTeam;
 use App\Models\SiteSetting;
 use App\Models\Team;
 use App\Services\MatchStatisticsService;
-use App\Services\ScoringAccessService;
 use App\Services\ScoringService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
@@ -44,7 +43,6 @@ class ScoringPipelineTest extends TestCase
     {
         parent::setUp();
 
-        SiteSetting::set(ScoringAccessService::SETTING_KEY, ScoringAccessService::DEFAULT_KEY);
 
         $this->edition = Edition::create([
             'name' => 'Test Edition', 'edition_number' => 99,
@@ -106,11 +104,23 @@ class ScoringPipelineTest extends TestCase
         return $players;
     }
 
+    /** Send balls the way the phone does, as a scorer. */
+    private function sync(int $inningsId, array $balls, array $deleted = []): array
+    {
+        return app(\App\Services\Scoring\BallSync::class)->sync(
+            Innings::findOrFail($inningsId), $balls, $deleted, $this->scorer ??= $this->userWithRole('scorer')
+        );
+    }
+
+    private int $seq = 0;
+    private ?\App\Models\User $scorer = null;
+
     /** @param array<string, mixed> $overrides */
     private function ball(Innings $innings, int $over, int $ballNo, array $overrides = []): array
     {
         return array_merge([
             'client_uuid'    => (string) Str::uuid(),
+            'sequence'       => ++$this->seq,
             'batsman_id'     => $this->homeXI[0]->id,
             'non_striker_id' => $this->homeXI[1]->id,
             'bowler_id'      => $this->awayXI[8]->id,
@@ -128,50 +138,43 @@ class ScoringPipelineTest extends TestCase
         );
     }
 
-    /* ══ Passkey gate ══════════════════════════════════════════════ */
+    /* ══ Access ════════════════════════════════════════════════════ */
 
     #[Test]
-    public function the_correct_passkey_returns_a_scoring_token(): void
+    public function the_retired_passkey_endpoint_tells_old_apps_to_update(): void
     {
-        $response = $this->postJson('/api/v1/scoring/verify', [
-            'passkey' => ScoringAccessService::DEFAULT_KEY,
-        ]);
-
-        $response->assertOk()
-            ->assertJsonPath('success', true)
-            ->assertJsonStructure(['data' => ['token', 'expires_at', 'expires_in']]);
-    }
-
-    #[Test]
-    public function a_wrong_passkey_is_rejected_and_grants_nothing(): void
-    {
-        $this->postJson('/api/v1/scoring/verify', ['passkey' => 'not-the-key'])
-            ->assertStatus(401)
-            ->assertJsonPath('code', 'invalid_passkey');
+        $this->postJson('/api/v1/scoring/verify', ['passkey' => 'retired-passkey'])
+            ->assertStatus(426)
+            ->assertJsonPath('code', 'app_update_required');
     }
 
     #[Test]
     public function scoring_writes_are_refused_without_a_token(): void
     {
-        $this->postJson("/api/v1/scoring/matches/{$this->match->id}/toss", [
+        $this->asApp()->postJson("/api/v1/scoring/matches/{$this->match->id}/toss", [
             'toss_winner_id' => $this->home->id,
             'decision'       => 'bat',
         ])->assertStatus(401);
     }
 
     #[Test]
-    public function rotating_the_passkey_invalidates_tokens_already_issued(): void
+    public function a_fan_cannot_score(): void
     {
-        $access = app(ScoringAccessService::class);
-        $token  = $access->issueToken('scorer')['token'];
+        $this->asApp($this->userWithRole('fan'))
+            ->postJson("/api/v1/scoring/matches/{$this->match->id}/toss", [
+                'toss_winner_id' => $this->home->id,
+                'decision'       => 'bat',
+            ])->assertStatus(403);
+    }
 
-        $this->assertTrue($access->inspectToken($token)['valid']);
-
-        SiteSetting::set(ScoringAccessService::SETTING_KEY, 'a-brand-new-key');
-
-        $result = $access->inspectToken($token);
-        $this->assertFalse($result['valid']);
-        $this->assertSame('revoked', $result['reason']);
+    #[Test]
+    public function a_scorer_can_record_the_toss(): void
+    {
+        $this->asApp($this->userWithRole('scorer'))
+            ->postJson("/api/v1/scoring/matches/{$this->match->id}/toss", [
+                'toss_winner_id' => $this->home->id,
+                'decision'       => 'bat',
+            ])->assertOk();
     }
 
     /* ══ Ball log → scorecards ═════════════════════════════════════ */
@@ -181,7 +184,7 @@ class ScoringPipelineTest extends TestCase
     {
         $innings = $this->startFirstInnings();
 
-        app(ScoringService::class)->syncDeliveries($innings->id, [
+        $this->sync($innings->id, [
             $this->ball($innings, 1, 1, ['is_wide' => true, 'extra_runs' => 1]),
             $this->ball($innings, 1, 1, ['runs_scored' => 4, 'is_four' => true]),
         ]);
@@ -202,7 +205,7 @@ class ScoringPipelineTest extends TestCase
     {
         $innings = $this->startFirstInnings();
 
-        app(ScoringService::class)->syncDeliveries($innings->id, [
+        $this->sync($innings->id, [
             $this->ball($innings, 1, 1, ['is_bye' => true, 'extra_runs' => 2]),
         ]);
 
@@ -227,7 +230,7 @@ class ScoringPipelineTest extends TestCase
             $balls[] = $this->ball($innings, 1, $b);
         }
 
-        app(ScoringService::class)->syncDeliveries($innings->id, $balls);
+        $this->sync($innings->id, $balls);
 
         $bowling = $innings->bowlingScorecards()->where('player_id', $this->awayXI[8]->id)->first();
 
@@ -246,7 +249,7 @@ class ScoringPipelineTest extends TestCase
             $balls[] = $this->ball($innings, 1, $b);
         }
 
-        app(ScoringService::class)->syncDeliveries($innings->id, $balls);
+        $this->sync($innings->id, $balls);
 
         $bowling = $innings->bowlingScorecards()->where('player_id', $this->awayXI[8]->id)->first();
         $this->assertSame(0, (int) $bowling->maidens);
@@ -261,13 +264,14 @@ class ScoringPipelineTest extends TestCase
         foreach ([1, 2, 3] as $i => $ballNo) {
             $balls[] = $this->ball($innings, 1, $ballNo, [
                 'batsman_id'    => $this->homeXI[$i]->id,
+                'non_striker_id' => $this->homeXI[10]->id,
                 'is_wicket'     => true,
                 'wicket_type'   => 'bowled',
                 'out_player_id' => $this->homeXI[$i]->id,
             ]);
         }
 
-        app(ScoringService::class)->syncDeliveries($innings->id, $balls);
+        $this->sync($innings->id, $balls);
 
         $bowling = $innings->bowlingScorecards()->where('player_id', $this->awayXI[8]->id)->first();
 
@@ -280,7 +284,7 @@ class ScoringPipelineTest extends TestCase
     {
         $innings = $this->startFirstInnings();
 
-        app(ScoringService::class)->syncDeliveries($innings->id, [
+        $this->sync($innings->id, [
             $this->ball($innings, 1, 1, [
                 'is_wicket'     => true,
                 'wicket_type'   => 'run_out',
@@ -310,7 +314,7 @@ class ScoringPipelineTest extends TestCase
         }
         $balls[] = $this->ball($innings, 1, 6);
 
-        app(ScoringService::class)->syncDeliveries($innings->id, $balls);
+        $this->sync($innings->id, $balls);
 
         $batting = $innings->battingScorecards()->where('player_id', $this->homeXI[0]->id)->first();
 
@@ -324,7 +328,7 @@ class ScoringPipelineTest extends TestCase
     {
         $innings = $this->startFirstInnings();
 
-        app(ScoringService::class)->syncDeliveries($innings->id, [
+        $this->sync($innings->id, [
             $this->ball($innings, 1, 1, ['is_penalty' => true, 'extra_runs' => 5]),
             $this->ball($innings, 1, 1, ['runs_scored' => 1]),
         ]);
@@ -353,7 +357,7 @@ class ScoringPipelineTest extends TestCase
             $balls[] = $this->ball($innings, 1, $b);
         }
 
-        app(ScoringService::class)->syncDeliveries($innings->id, $balls);
+        $this->sync($innings->id, $balls);
 
         $bowling = $innings->bowlingScorecards()->where('player_id', $this->awayXI[8]->id)->first();
         $this->assertSame(1, (int) $bowling->maidens);
@@ -363,10 +367,8 @@ class ScoringPipelineTest extends TestCase
     public function a_penalty_recorded_with_bat_runs_is_rejected(): void
     {
         $innings = $this->startFirstInnings();
-        $access  = app(ScoringAccessService::class);
-        $token   = $access->issueToken('test')['token'];
 
-        $this->withHeader('Authorization', 'Bearer '.$token)
+        $this->asApp($this->userWithRole('scorer'))
             ->postJson("/api/v1/scoring/innings/{$innings->id}/balls", [
                 'batsman_id'  => $this->homeXI[0]->id,
                 'bowler_id'   => $this->awayXI[8]->id,
@@ -375,7 +377,7 @@ class ScoringPipelineTest extends TestCase
                 'is_penalty'  => true,
             ])
             ->assertStatus(422)
-            ->assertJsonStructure(['errors' => ['runs_scored']]);
+            ->assertJsonPath('code', 'ball_rejected');
     }
 
     #[Test]
@@ -391,7 +393,7 @@ class ScoringPipelineTest extends TestCase
                 $number === 1 ? $this->away->id : $this->home->id,
                 $number,
             );
-            $scoring->syncDeliveries($inn->id, [
+            $this->sync($inn->id, [
                 $this->ball($inn, 1, 1, [
                     'batsman_id'     => ($number === 1 ? $this->homeXI : $this->awayXI)[0]->id,
                     'non_striker_id' => ($number === 1 ? $this->homeXI : $this->awayXI)[1]->id,
@@ -416,9 +418,10 @@ class ScoringPipelineTest extends TestCase
             ]);
         }
 
-        $result = app(ScoringService::class)->syncDeliveries($super->id, $balls);
+        $result = $this->sync($super->id, $balls);
 
-        $this->assertTrue($result['is_innings_over'], 'Six legal balls closes a super over.');
+        $this->assertSame('overs_complete', $result['suggest_end'], 'Six legal balls complete a super over.');
+        $this->assertFalse($result['is_completed'], 'The scorer confirms the end; the server never closes it.');
         $this->assertSame(6, (int) $super->fresh()->total_runs);
     }
 
@@ -434,12 +437,12 @@ class ScoringPipelineTest extends TestCase
             $this->ball($innings, 1, 2, ['runs_scored' => 6, 'is_six' => true]),
         ];
 
-        $first  = app(ScoringService::class)->syncDeliveries($innings->id, $balls);
-        $second = app(ScoringService::class)->syncDeliveries($innings->id, $balls);
+        $first  = $this->sync($innings->id, $balls);
+        $second = $this->sync($innings->id, $balls);
 
-        $this->assertSame(2, $first['accepted']);
-        $this->assertSame(0, $second['accepted']);
-        $this->assertSame(2, $second['duplicates']);
+        $this->assertSame(['saved', 'saved'], array_column($first['results'], 'status'));
+        $this->assertSame(['duplicate', 'duplicate'], array_column($second['results'], 'status'));
+        $this->assertSame($first['fingerprint'], $second['fingerprint']);
         $this->assertSame(10, (int) $innings->fresh()->total_runs);
     }
 
@@ -448,14 +451,14 @@ class ScoringPipelineTest extends TestCase
     {
         $innings = $this->startFirstInnings();
 
-        app(ScoringService::class)->syncDeliveries($innings->id, [
+        $this->sync($innings->id, [
             $this->ball($innings, 1, 1, ['runs_scored' => 4, 'is_four' => true]),
             $this->ball($innings, 1, 2, ['runs_scored' => 6, 'is_six' => true]),
         ]);
 
         $this->assertSame(10, (int) $innings->fresh()->total_runs);
 
-        app(ScoringService::class)->undoLastBall($innings->id);
+        $this->sync($innings->id, [], [\App\Models\BallByBallLog::where('innings_id', $innings->id)->inOrder('desc')->value('client_uuid')]);
 
         $innings->refresh();
         $batting = $innings->battingScorecards()->where('player_id', $this->homeXI[0]->id)->first();
@@ -480,14 +483,14 @@ class ScoringPipelineTest extends TestCase
             $first[] = $this->ball($inn1, 1, $b, ['runs_scored' => 6, 'is_six' => true]);
         }
         $first[] = $this->ball($inn1, 2, 1, ['runs_scored' => 4, 'is_four' => true]);
-        $scoring->syncDeliveries($inn1->id, $first);
+        $this->sync($inn1->id, $first);
 
         // Away chase and fall short.
         $inn2 = $scoring->startInnings(
             $this->match->id, $this->away->id, $this->home->id, 2,
             (int) $inn1->fresh()->total_runs + 1
         );
-        $scoring->syncDeliveries($inn2->id, [
+        $this->sync($inn2->id, [
             array_merge($this->ball($inn2, 1, 1), [
                 'batsman_id'     => $this->awayXI[0]->id,
                 'non_striker_id' => $this->awayXI[1]->id,
@@ -526,7 +529,7 @@ class ScoringPipelineTest extends TestCase
         $scoring = app(ScoringService::class);
 
         $inn1 = $scoring->startInnings($this->match->id, $this->home->id, $this->away->id, 1);
-        $scoring->syncDeliveries($inn1->id, [
+        $this->sync($inn1->id, [
             $this->ball($inn1, 1, 1, ['runs_scored' => 4, 'is_four' => true]),
         ]);
         $inn1->fresh()->update(['is_completed' => true]);
@@ -535,7 +538,7 @@ class ScoringPipelineTest extends TestCase
             $this->match->id, $this->away->id, $this->home->id, 2,
             (int) $inn1->fresh()->total_runs + 1
         );
-        $scoring->syncDeliveries($inn2->id, [
+        $this->sync($inn2->id, [
             array_merge($this->ball($inn2, 1, 1), [
                 'batsman_id'     => $this->awayXI[0]->id,
                 'non_striker_id' => $this->awayXI[1]->id,
@@ -559,12 +562,12 @@ class ScoringPipelineTest extends TestCase
         $scoring = app(ScoringService::class);
 
         $inn1 = $scoring->startInnings($this->match->id, $this->home->id, $this->away->id, 1);
-        $scoring->syncDeliveries($inn1->id, [
+        $this->sync($inn1->id, [
             $this->ball($inn1, 1, 1, ['runs_scored' => 4, 'is_four' => true]),
         ]);
 
         $inn2 = $scoring->startInnings($this->match->id, $this->away->id, $this->home->id, 2, 5);
-        $scoring->syncDeliveries($inn2->id, [
+        $this->sync($inn2->id, [
             array_merge($this->ball($inn2, 1, 1), [
                 'batsman_id'     => $this->awayXI[0]->id,
                 'non_striker_id' => $this->awayXI[1]->id,
@@ -595,12 +598,13 @@ class ScoringPipelineTest extends TestCase
         for ($i = 0; $i < 10; $i++) {
             $balls[] = $this->ball($inn1, intdiv($i, 6) + 1, ($i % 6) + 1, [
                 'batsman_id'    => $this->homeXI[$i]->id,
+                'non_striker_id' => $this->homeXI[10]->id,
                 'is_wicket'     => true,
                 'wicket_type'   => 'bowled',
                 'out_player_id' => $this->homeXI[$i]->id,
             ]);
         }
-        app(ScoringService::class)->syncDeliveries($inn1->id, $balls);
+        $this->sync($inn1->id, $balls);
 
         $this->assertSame(10, (int) $inn1->fresh()->total_wickets);
 

@@ -7,6 +7,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class Banner extends Model
 {
+    use Concerns\LogsActivity;
+
     protected $fillable = [
         'title', 'subtitle', 'image_path', 'link_url', 'is_active', 'display_order',
     ];

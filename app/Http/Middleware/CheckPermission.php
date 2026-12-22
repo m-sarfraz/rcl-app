@@ -2,21 +2,44 @@
 
 namespace App\Http\Middleware;
 
+use App\Support\ApiResponse;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
+/**
+ * `permission:teams.edit` — or `permission:scoring.edit|scoring.score` for
+ * "any of". Deny by default: no user, an inactive user, or a missing
+ * permission is refused before the controller runs.
+ */
 class CheckPermission
 {
-    public function handle(Request $request, Closure $next, string $permission): Response
+    public function handle(Request $request, Closure $next, string $permissions): Response
     {
-        if (!auth()->check() || !auth()->user()->hasPermission($permission)) {
-            if ($request->expectsJson()) {
-                return response()->json(['error' => 'Forbidden'], 403);
-            }
-            abort(403, 'You do not have permission: ' . $permission);
+        $user = $request->user();
+        $wanted = explode('|', $permissions);
+
+        if (! $user) {
+            return $this->deny($request, 401, __('auth.unauthenticated'), 'unauthenticated');
+        }
+
+        if (! $user->is_active) {
+            return $this->deny($request, 403, __('auth.inactive'), 'account_inactive');
+        }
+
+        if (! $user->hasAnyPermission($wanted)) {
+            return $this->deny($request, 403, __('auth.forbidden'), 'forbidden');
         }
 
         return $next($request);
+    }
+
+    private function deny(Request $request, int $status, string $message, string $code): Response
+    {
+        if ($request->is('api/*') || $request->expectsJson()) {
+            return ApiResponse::error($message, $status, [], $code);
+        }
+
+        abort($status, $message);
     }
 }

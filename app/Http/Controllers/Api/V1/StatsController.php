@@ -16,9 +16,9 @@ class StatsController extends Controller
     public function __construct(private readonly MatchStatisticsService $stats) {}
 
     /**
-     * Tournament leaderboards. `orange_cap` and `purple_cap` are the headline
-     * lists; the legacy `top_batsmen` / `top_bowlers` keys are kept as aliases
-     * so nothing that already reads them breaks.
+     * Tournament leaderboards. `top_scorers` and `top_bowlers` are the headline
+     * lists (shown as "Top Scorer" / "Top Bowler"). The older `orange_cap`,
+     * `purple_cap` and `top_batsmen` keys stay as aliases so app 1.0.x keeps working.
      */
     public function index(Request $request): JsonResponse
     {
@@ -47,8 +47,8 @@ class StatsController extends Controller
             'editions'       => EditionResource::collection(
                 Edition::orderByDesc('edition_number')->get()
             ),
-            'orange_cap'     => $boards['orange_cap'],
-            'purple_cap'     => $boards['purple_cap'],
+            'top_scorers'    => $boards['orange_cap'],
+            'top_bowlers'    => $boards['purple_cap'],
             'mvp'            => $boards['mvp'],
             'most_sixes'     => $boards['most_sixes'],
             'most_fours'     => $boards['most_fours'],
@@ -57,8 +57,9 @@ class StatsController extends Controller
             'most_catches'   => $boards['most_catches'],
 
             /* legacy aliases */
+            'orange_cap'     => $boards['orange_cap'],
+            'purple_cap'     => $boards['purple_cap'],
             'top_batsmen'    => $boards['orange_cap'],
-            'top_bowlers'    => $boards['purple_cap'],
             'top_sixes'      => $boards['most_sixes'],
             'top_boundaries' => $boards['most_fours'],
             'mvps'           => $boards['mvp'],

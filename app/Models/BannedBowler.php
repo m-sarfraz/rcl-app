@@ -7,6 +7,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class BannedBowler extends Model
 {
+    use Concerns\LogsActivity;
+
     protected $fillable = [
         'player_id', 'reason', 'banned_from', 'banned_until',
         'is_active', 'notes', 'issued_by',

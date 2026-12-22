@@ -11,6 +11,8 @@ class BallResource extends JsonResource
     {
         return [
             'id'             => $this->id,
+            'client_uuid'    => $this->client_uuid,
+            'sequence'       => $this->sequence !== null ? (int) $this->sequence : null,
             'innings_id'     => $this->innings_id,
             'over_number'    => (int) $this->over_number,
             'ball_number'    => (int) $this->ball_number,
@@ -31,6 +33,7 @@ class BallResource extends JsonResource
             'is_six'         => (bool) $this->is_six,
             'is_wicket'      => (bool) $this->is_wicket,
             'wicket_type'    => $this->wicket_type,
+            'out_player_id'  => $this->out_player_id,
             'fielder_id'     => $this->fielder_id,
             'score_after'    => (int) $this->batting_team_score_after,
             'wickets_after'  => (int) $this->batting_team_wickets_after,

@@ -33,27 +33,55 @@ class AppServiceProvider extends ServiceProvider
         $this->registerRateLimiters();
     }
 
+    /**
+     * Every bucket is keyed by the signed-in user when there is one and by IP
+     * otherwise. Per-user keys matter on match day: a whole ground of fans can
+     * sit behind one mobile-network IP, and they must not throttle each other.
+     */
     private function registerRateLimiters(): void
     {
-        // General read traffic from the app.
-        RateLimiter::for('api', fn (Request $request) =>
-            Limit::perMinute(120)->by($request->ip())
+        $by = fn (Request $request, string $bucket): string => $bucket.':'.(($uid = $request->user('sanctum')?->id) ? 'u'.$uid : 'ip'.$request->ip());
+
+        // Public reads: generous per person, with a ceiling per IP for scrapers.
+        RateLimiter::for('api', fn (Request $request) => [
+            Limit::perMinute(180)->by($by($request, 'read')),
+            Limit::perMinute(1500)->by('read-ip:'.$request->ip()),
+        ]);
+
+        // Sign-in, sign-up, reset — the doors that must not be brute-forced.
+        // AuthController adds a tighter per-identifier limit on top.
+        RateLimiter::for('auth', fn (Request $request) => [
+            Limit::perMinute(10)->by('auth-ip:'.$request->ip()),
+            Limit::perHour(60)->by('auth-ip-h:'.$request->ip()),
+        ]);
+
+        // Management writes from the app.
+        RateLimiter::for('writes', fn (Request $request) =>
+            Limit::perMinute(60)->by($by($request, 'write'))
         );
 
-        // Ball-by-ball writes burst hard during an over — keep the ceiling high
-        // enough that a real scorer never hits it, low enough to stop a runaway.
+        RateLimiter::for('uploads', fn (Request $request) =>
+            Limit::perMinute(15)->by($by($request, 'upload'))
+        );
+
+        // Ball-by-ball bursts hard during an over and the sync worker replays
+        // queues — high enough that a real scorer never notices.
         RateLimiter::for('scoring-write', fn (Request $request) =>
-            Limit::perMinute(300)->by($request->ip())
+            Limit::perMinute(600)->by($by($request, 'score'))
         );
 
-        // The passkey gate is the whole perimeter for scoring writes, so the
-        // one door that must not be brute-forceable.
+        RateLimiter::for('votes', fn (Request $request) =>
+            Limit::perMinute(20)->by($by($request, 'vote'))
+        );
+
+        // Web dashboard login form: per account+IP, and per IP.
+        RateLimiter::for('login', fn (Request $request) => [
+            Limit::perMinute(5)->by('web-login:'.$request->ip().'|'.mb_strtolower((string) $request->input('email'))),
+            Limit::perMinute(20)->by('web-login-ip:'.$request->ip()),
+        ]);
+
+        // The retired passkey endpoint now only answers "update the app".
         RateLimiter::for('scoring-verify', fn (Request $request) =>
-            Limit::perMinute(5)->by($request->ip())
-        );
-
-        // Same reasoning for the web-side admin login form.
-        RateLimiter::for('login', fn (Request $request) =>
             Limit::perMinute(10)->by($request->ip())
         );
     }

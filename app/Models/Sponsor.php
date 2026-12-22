@@ -6,6 +6,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class Sponsor extends Model
 {
+    use Concerns\LogsActivity;
+
     protected $fillable = [
         'name', 'logo', 'website', 'tier', 'description', 'display_order', 'is_active',
     ];

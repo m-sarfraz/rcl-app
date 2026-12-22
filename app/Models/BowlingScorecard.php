@@ -9,7 +9,7 @@ class BowlingScorecard extends Model
 {
     protected $fillable = [
         'innings_id', 'match_id', 'player_id', 'team_id',
-        'overs_bowled_balls', 'overs_bowled', 'maidens', 'runs_conceded',
+        'overs_bowled_balls', 'overs_bowled', 'maidens', 'dots', 'runs_conceded',
         'wickets', 'wides', 'no_balls', 'economy',
         'hat_trick_wickets', 'five_wicket_haul',
     ];

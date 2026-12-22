@@ -62,7 +62,7 @@ class ScoringRepository implements ScoringRepositoryInterface
     public function getLastBall(int $inningsId): ?BallByBallLog
     {
         return BallByBallLog::where('innings_id', $inningsId)
-            ->orderByDesc('id')
+            ->inOrder('desc')
             ->first();
     }
 
@@ -70,7 +70,7 @@ class ScoringRepository implements ScoringRepositoryInterface
     {
         return BallByBallLog::where('innings_id', $inningsId)
             ->where('over_number', $over)
-            ->orderBy('id')
+            ->inOrder()
             ->get();
     }
 

@@ -6,27 +6,30 @@ use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
+/**
+ * The web dashboard belongs to super admins only (v1.0.1). Everything other
+ * roles do now happens in the app, against permission-checked API routes.
+ */
 class AdminMiddleware
 {
-    public function handle(Request $request, Closure $next, string ...$roles): Response
+    public function handle(Request $request, Closure $next): Response
     {
-        if (!auth()->check()) {
+        if (! auth()->check()) {
             return redirect('/');
         }
 
         $user = auth()->user();
 
-        if (!$user->is_active) {
+        if (! $user->is_active || ! $user->isSuperAdmin()) {
             auth()->logout();
-            return redirect('/')->with('error', 'Your account has been deactivated.');
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+
+            return redirect('/')->with('error', 'The dashboard is for super admins only.');
         }
 
-        if (!$user->isAdmin()) {
-            abort(403, 'Unauthorized');
-        }
-
-        if (!empty($roles) && !in_array($user->role?->name, $roles) && !$user->isSuperAdmin()) {
-            abort(403, 'You do not have permission to access this resource.');
+        if ($user->must_change_password && ! $request->routeIs('admin.password.*')) {
+            return redirect()->route('admin.password.edit');
         }
 
         return $next($request);

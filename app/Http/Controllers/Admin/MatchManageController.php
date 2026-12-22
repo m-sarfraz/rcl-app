@@ -60,9 +60,7 @@ class MatchManageController extends Controller
         if ($activeInnings) {
             $allDeliveries = BallByBallLog::where('innings_id', $activeInnings->id)
                 ->with(['bowler', 'batsman', 'nonStriker', 'fielder', 'outPlayer'])
-                ->orderBy('over_number')
-                ->orderBy('ball_number')
-                ->orderBy('id')
+                ->inOrder()
                 ->get();
 
             $ballsByOver = $allDeliveries->groupBy('over_number');
@@ -206,6 +204,9 @@ class MatchManageController extends Controller
         DB::transaction(function () use ($match, $innings, $data, $isWide, $isNoBall, $isBye, $isLegBye, $isPenalty, $extraRuns, $runsScored, $isWicket) {
             BallByBallLog::create([
                 'client_uuid'                => (string) Str::uuid(),
+                'sequence'                   => (int) BallByBallLog::where('innings_id', $innings->id)->max('sequence') + 1,
+                'scored_by'                  => auth()->id(),
+                'source'                     => 'admin',
                 'match_id'                   => $match->id,
                 'innings_id'                 => $innings->id,
                 'over_number'                => (int) $data['over_number'],

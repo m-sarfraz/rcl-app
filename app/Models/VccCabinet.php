@@ -8,6 +8,8 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 
 class VccCabinet extends Model
 {
+    use Concerns\LogsActivity;
+
     use SoftDeletes;
 
     protected $table = 'vcc_cabinets';

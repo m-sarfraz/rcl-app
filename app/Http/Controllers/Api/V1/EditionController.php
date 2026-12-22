@@ -105,8 +105,14 @@ class EditionController extends Controller
 
     private function formatLeaderboards(int $editionId): array
     {
-        return collect($this->stats->leaderboards($editionId))
+        $boards = collect($this->stats->leaderboards($editionId))
             ->map(fn ($rows) => PlayerStatResource::collection($rows))
             ->all();
+
+        // Headline names first; the old cap keys stay for v1.0.0 apps.
+        return [
+            'top_scorers' => $boards['orange_cap'] ?? [],
+            'top_bowlers' => $boards['purple_cap'] ?? [],
+        ] + $boards;
     }
 }

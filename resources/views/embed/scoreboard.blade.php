@@ -23,6 +23,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>{{ $data['teams']['home']['short'] }} v {{ $data['teams']['away']['short'] }} — live score</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800&display=swap" rel="stylesheet">
 <style>
 :root {
     --accent:  {{ $options['accent'] }};
@@ -129,7 +131,10 @@ html, body {
 .fade { transition: opacity .16s ease; }
 .fade.out { opacity: .45; }
 
-/* ══ broadcast — the full bottom bar (Green, White, Emerald Gradients) ═════════════════════ */
+/* ══ broadcast — the full bottom bar ══════════════════════════════════
+   Same palette as the stream graphics: green = batting side, red = bowling
+   side, white ribbons, navy text, gold numbers. */
+.bc-num { font-family: 'Barlow Condensed', 'Arial Narrow', sans-serif; }
 
 [data-layout="broadcast"] body,
 [data-layout="lower"] body { padding: 0; }
@@ -140,7 +145,7 @@ html, body {
     border-radius: 16px; overflow: hidden;
     background: #FFFFFF;
     box-shadow: 0 16px 48px rgba(0,0,0,.5);
-    border: 2px solid #059669;
+    border: 3px solid #0B1F44;
     padding: 0 6px;
 }
 
@@ -153,11 +158,11 @@ html, body {
     border-radius: 12px;
 }
 .bc-team-left {
-    background: linear-gradient(135deg, #065F46 0%, #059669 50%, #10B981 100%);
+    background: linear-gradient(135deg, #057A55 0%, #0E9F6E 55%, #31C48D 100%);
     box-shadow: inset 0 1px 0 rgba(255,255,255,0.3);
 }
 .bc-team-right {
-    background: linear-gradient(135deg, #10B981 0%, #059669 50%, #065F46 100%);
+    background: linear-gradient(135deg, #F05252 0%, #E02424 45%, #9B1C1C 100%);
     box-shadow: inset 0 1px 0 rgba(255,255,255,0.3);
 }
 .bc-team-badge .code {
@@ -180,18 +185,18 @@ html, body {
     display: flex; align-items: center; justify-content: space-between;
 }
 .bc-batter .name {
-    display: flex; align-items: center; gap: 8px; color: #000000;
-    font-size: 26px; font-weight: 900;
+    display: flex; align-items: center; gap: 8px; color: #0B1F44;
+    font-size: 27px; font-weight: 800;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 240px;
 }
 .bc-batter.striker .name::before {
-    content: '▶'; color: #059669; font-size: 18px; margin-right: 2px;
+    content: '▶'; color: #0E9F6E; font-size: 18px; margin-right: 2px;
 }
 .bc-batter .stat-wrap {
     display: inline-flex; align-items: baseline; gap: 6px;
 }
-.bc-batter .score { font-size: 28px; font-weight: 900; color: #000000; }
-.bc-batter .balls { font-size: 20px; font-weight: 800; color: #475569; }
+.bc-batter .score { font: 800 36px/1 'Barlow Condensed', 'Arial Narrow', sans-serif; color: #B7860B; }
+.bc-batter .balls { font-size: 20px; font-weight: 700; color: #4B5B7A; }
 
 /* 3. Center Capsule (Total Score & Overs & Target, Green Gradient, White Fonts) */
 .bc-score-capsule {
@@ -200,16 +205,16 @@ html, body {
     display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 4px;
     padding: 6px 24px;
     margin: 0 8px;
-    background: linear-gradient(135deg, #047857 0%, #059669 50%, #064E3B 100%);
+    background: linear-gradient(135deg, #0B1F44 0%, #13306B 60%, #0B1F44 100%);
     color: #FFFFFF;
     border-radius: 20px;
-    box-shadow: 0 6px 20px rgba(5,150,105,0.4), inset 0 1px 0 rgba(255,255,255,0.35);
-    border: 2px solid #34D399;
+    box-shadow: 0 6px 20px rgba(11,31,68,0.45), inset 0 1px 0 rgba(255,255,255,0.18);
+    border: 2px solid #F5B301;
 }
 .bc-score-main { display: flex; align-items: baseline; justify-content: center; gap: 10px; }
-.bc-score-team { font-size: 28px; font-weight: 900; color: #FEF08A; letter-spacing: 0.5px; }
-.bc-score-val  { font-size: 58px; font-weight: 900; letter-spacing: -1.2px; line-height: 1; color: #FFFFFF; text-shadow: 0 2px 4px rgba(0,0,0,0.35); }
-.bc-score-ov   { font-size: 24px; font-weight: 800; color: #FEF08A; }
+.bc-score-team { font-size: 26px; font-weight: 800; color: #FFFFFF; letter-spacing: 1px; opacity: .9; }
+.bc-score-val  { font: 800 70px/1 'Barlow Condensed', 'Arial Narrow', sans-serif; color: #F5B301; text-shadow: 0 2px 6px rgba(0,0,0,0.35); }
+.bc-score-ov   { font: 700 30px 'Barlow Condensed', 'Arial Narrow', sans-serif; color: #FFFFFF; }
 .bc-score-sub  { font-size: 15px; font-weight: 800; color: #FFFFFF; letter-spacing: 0.5px; text-shadow: 0 1px 2px rgba(0,0,0,0.5); text-transform: uppercase; }
 
 /* 4. Bowler Figures & Current Over Section (White Gradient BG, Black Font, Larger Size) */
@@ -226,14 +231,14 @@ html, body {
     display: flex; align-items: baseline; justify-content: space-between;
 }
 .bc-bowler-top .name {
-    font-size: 26px; font-weight: 900; color: #000000;
+    font-size: 27px; font-weight: 800; color: #0B1F44;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px;
 }
 .bc-bowler-top .stat-wrap {
     display: inline-flex; align-items: baseline; gap: 6px;
 }
-.bc-bowler-top .fig { font-size: 28px; font-weight: 900; color: #047857; }
-.bc-bowler-top .ov  { font-size: 20px; font-weight: 700; color: #475569; }
+.bc-bowler-top .fig { font: 800 36px/1 'Barlow Condensed', 'Arial Narrow', sans-serif; color: #C81E1E; }
+.bc-bowler-top .ov  { font-size: 20px; font-weight: 700; color: #4B5B7A; }
 .bc-bowler-balls {
     display: flex; align-items: center; gap: 7px;
 }
@@ -486,14 +491,18 @@ html, body {
         if (c && c.target) {
             var need = c.need != null ? c.need : Math.max(0, c.target - (c.runs || 0));
             var ballsLeft = c.balls_left != null ? c.balls_left : 0;
-            targetText = 'NEED ' + need + ' IN ' + ballsLeft + 'b (TARGET ' + c.target + ')';
+            targetText = (ballsLeft <= 30 && need > 0)
+                ? 'NEED ' + need + ' FROM ' + ballsLeft + ' BALL' + (ballsLeft === 1 ? '' : 'S')
+                : 'TARGET ' + c.target + (c.required_rate ? ' • RRR ' + c.required_rate : '');
+        } else if (c && c.partnership && c.partnership.display) {
+            targetText = 'PARTNERSHIP ' + c.partnership.display + (c.run_rate ? ' • CRR ' + c.run_rate : '');
         } else {
-            targetText = '1ST INNINGS • MAX ' + (d.match.overs || 10) + ' OV';
+            targetText = '1ST INNINGS • ' + (d.match.overs || 10) + ' OVERS';
         }
 
         var scoreCapsule = '<div class="bc-score-capsule">'
                          +   '<div class="bc-score-main">'
-                         +     '<span class="bc-score-team">' + esc(bTeam.short) + '.</span>'
+                         +     '<span class="bc-score-team">' + esc(bTeam.short) + '</span>'
                          +     '<span class="bc-score-val">' + esc(scoreLine) + '</span>'
                          +     '<span class="bc-score-ov">' + esc(liveOvers) + ' ov</span>'
                          +   '</div>'

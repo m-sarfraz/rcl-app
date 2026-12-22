@@ -347,7 +347,7 @@ class DemoMatchCommand extends Command
     }
 
     /**
-     * Display match details, mobile routes, scoring passkey and URLs.
+     * Display match details, mobile routes and URLs.
      */
     protected function displayMatchDetails(CricketMatch $match): void
     {
@@ -356,7 +356,6 @@ class DemoMatchCommand extends Command
         $away = $match->awayTeam?->name ?? 'Team 2';
         $homeCode = $match->homeTeam?->short_code ?? '183';
         $awayCode = $match->awayTeam?->short_code ?? '355';
-        $passkey = \App\Models\SiteSetting::get('scoring_secret_key') ?? '&58+@@34AZ';
 
         $this->table(
             ['Key', 'Value'],
@@ -368,7 +367,7 @@ class DemoMatchCommand extends Command
                 ['Toss', "{$homeCode} | {$awayCode} won toss & elected to bowl"],
                 ['App Live Route', "app/live/{$match->id}"],
                 ['App Score Route', "app/score/{$match->id}"],
-                ['Scoring Passkey', $passkey],
+                ['Scoring access', 'Sign in to the app with a Scorer account'],
                 ['Web Broadcast URL', url("/embed/match/{$match->id}?layout=overlay&transparent=1")],
                 ['API Endpoint', url("/api/v1/matches/{$match->id}/live")],
             ]

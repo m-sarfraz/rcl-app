@@ -25,13 +25,31 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->alias([
             'admin'       => \App\Http\Middleware\AdminMiddleware::class,
             'permission'  => \App\Http\Middleware\CheckPermission::class,
-            'scoring.key' => \App\Http\Middleware\VerifyScoringToken::class,
+            'app.session' => \App\Http\Middleware\AppSession::class,
+            'app.version' => \App\Http\Middleware\RequireAppVersion::class,
+            'idempotent'  => \App\Http\Middleware\Idempotent::class,
         ]);
 
         /* The mobile app is a different origin — CORS must run before anything else. */
         $middleware->api(prepend: [
             \Illuminate\Http\Middleware\HandleCors::class,
         ]);
+
+        $middleware->api(append: [
+            \App\Http\Middleware\SetLocale::class,
+        ]);
+
+        $middleware->append(\App\Http\Middleware\SecurityHeaders::class);
+
+        /*
+         | Refuse old apps, inactive accounts and missing permissions BEFORE
+         | route-model binding: otherwise a Fan probing /scoring/matches/123
+         | learns from 404-vs-403 which ids exist.
+         */
+        $bindings = \Illuminate\Routing\Middleware\SubstituteBindings::class;
+        $middleware->prependToPriorityList($bindings, \App\Http\Middleware\RequireAppVersion::class);
+        $middleware->prependToPriorityList($bindings, \App\Http\Middleware\AppSession::class);
+        $middleware->prependToPriorityList($bindings, \App\Http\Middleware\CheckPermission::class);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         /*
@@ -45,8 +63,19 @@ return Application::configure(basePath: dirname(__DIR__))
             }
 
             return match (true) {
+                // Code that already built its reply (abort(response()), guards).
+                $e instanceof \Illuminate\Http\Exceptions\HttpResponseException => $e->getResponse(),
+
                 $e instanceof ValidationException => ApiResponse::error(
-                    'The given data was invalid.', 422, $e->errors(), 'validation_failed'
+                    collect($e->errors())->flatten()->first() ?: 'The given data was invalid.',
+                    $e->status, $e->errors(), $e->status === 429 ? 'rate_limited' : 'validation_failed'
+                ),
+
+                // Stale edit / still in use / scoring started. `data` carries the
+                // record as it is now so the app can show it and let the user retry.
+                $e instanceof \App\Manage\ManageConflict => tap(
+                    ApiResponse::error($e->getMessage(), 409, [], $e->errorCode),
+                    fn ($r) => $r->setData(array_merge($r->getData(true), ['data' => $e->current]))
                 ),
 
                 $e instanceof AuthenticationException => ApiResponse::error(

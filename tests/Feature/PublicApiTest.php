@@ -150,7 +150,7 @@ class PublicApiTest extends TestCase
     }
 
     #[Test]
-    public function the_same_device_cannot_vote_twice_in_one_poll(): void
+    public function the_same_account_cannot_vote_twice_in_one_poll(): void
     {
         $poll = Poll::create([
             'edition_id' => $this->edition->id,
@@ -163,9 +163,9 @@ class PublicApiTest extends TestCase
         $optionA = PollOption::create(['poll_id' => $poll->id, 'option_text' => 'Home', 'display_order' => 1]);
         PollOption::create(['poll_id' => $poll->id, 'option_text' => 'Away', 'display_order' => 2]);
 
-        $payload = ['option_id' => $optionA->id, 'device_token' => 'device-abc'];
+        $payload = ['option_id' => $optionA->id];
 
-        $this->postJson("/api/v1/polls/{$poll->id}/vote", $payload)
+        $this->asApp($this->userWithRole('fan'))->postJson("/api/v1/polls/{$poll->id}/vote", $payload)
             ->assertOk()
             ->assertJsonPath('data.total_votes', 1);
 
@@ -188,7 +188,7 @@ class PublicApiTest extends TestCase
 
         $foreign = PollOption::create(['poll_id' => $pollB->id, 'option_text' => 'X', 'display_order' => 1]);
 
-        $this->postJson("/api/v1/polls/{$pollA->id}/vote", ['option_id' => $foreign->id])
+        $this->asApp($this->userWithRole('fan'))->postJson("/api/v1/polls/{$pollA->id}/vote", ['option_id' => $foreign->id])
             ->assertStatus(422)
             ->assertJsonPath('code', 'invalid_option');
     }
@@ -203,5 +203,24 @@ class PublicApiTest extends TestCase
         $response->assertOk();
         $this->assertStringStartsWith('http', $response->json('data.team.logo_url'));
         $this->assertStringContainsString('teams/home.png', $response->json('data.team.logo_url'));
+    }
+
+    #[Test]
+    public function home_and_edition_name_the_headline_boards_top_scorer_and_top_bowler(): void
+    {
+        \App\Models\PlayerEditionStat::create([
+            'player_id' => $this->player->id, 'edition_id' => $this->edition->id, 'team_id' => $this->home->id,
+            'matches_played' => 2, 'innings_batted' => 2, 'total_runs' => 77, 'total_wickets' => 3,
+            'balls_faced' => 40, 'balls_bowled' => 24, 'runs_conceded' => 30,
+        ]);
+
+        $home = $this->getJson('/api/v1/home')->assertOk()->json('data.leaders');
+        $this->assertSame(77, $home['top_scorers'][0]['total_runs']);
+        $this->assertSame(3, $home['top_bowlers'][0]['total_wickets']);
+
+        $boards = $this->getJson("/api/v1/editions/{$this->edition->id}")->assertOk()->json('data.leaderboards');
+        $this->assertArrayHasKey('top_scorers', $boards);
+        $this->assertArrayHasKey('top_bowlers', $boards);
+        $this->assertArrayHasKey('orange_cap', $boards); // older apps
     }
 }

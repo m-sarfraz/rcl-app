@@ -54,7 +54,7 @@ class MatchStatisticsService
     {
         return DB::transaction(function () use ($innings) {
             $balls = BallByBallLog::where('innings_id', $innings->id)
-                ->orderBy('id')
+                ->inOrder()
                 ->get();
 
             $this->writeRunningTotals($balls);
@@ -137,6 +137,7 @@ class MatchStatisticsService
                 'balls_faced'      => 0,
                 'fours'            => 0,
                 'sixes'            => 0,
+                'dots'             => 0,
                 'dismissal_type'   => 'not_out',
                 'bowled_by_id'     => null,
                 'caught_by_id'     => null,
@@ -162,6 +163,10 @@ class MatchStatisticsService
                 // Byes and leg-byes are extras, never credited to the bat.
                 $offBat = ($ball->is_bye || $ball->is_leg_bye) ? 0 : (int) $ball->runs_scored;
                 $cards[$striker]['runs_scored'] += $offBat;
+
+                if ($offBat === 0 && ! $ball->is_wide && ! $ball->is_penalty) {
+                    $cards[$striker]['dots']++;
+                }
 
                 if ($ball->is_four) {
                     $cards[$striker]['fours']++;
@@ -196,7 +201,7 @@ class MatchStatisticsService
             if (! isset($cards[$playerId])) {
                 $cards[$playerId] = [
                     'batting_position' => ++$position,
-                    'runs_scored' => 0, 'balls_faced' => 0, 'fours' => 0, 'sixes' => 0,
+                    'runs_scored' => 0, 'balls_faced' => 0, 'fours' => 0, 'sixes' => 0, 'dots' => 0,
                     'dismissal_type' => 'did_not_bat', 'bowled_by_id' => null, 'caught_by_id' => null,
                     'six_streak' => 0, 'hat_trick_sixes' => false, 'over_sixes' => [],
                 ];
@@ -222,6 +227,7 @@ class MatchStatisticsService
                     'balls_faced'        => $c['balls_faced'],
                     'fours'              => $c['fours'],
                     'sixes'              => $c['sixes'],
+                    'dots'               => $c['dots'],
                     'strike_rate'        => $sr,
                     'dismissal_type'     => $c['dismissal_type'],
                     'bowled_by_id'       => $c['bowled_by_id'],
@@ -260,6 +266,8 @@ class MatchStatisticsService
                 'wides'    => $bowlerBalls->where('is_wide', true)->count(),
                 'no_balls' => $bowlerBalls->where('is_no_ball', true)->count(),
                 'maidens'  => $this->countMaidens($bowlerBalls),
+                // A dot: a legal ball with nothing charged to the bowler.
+                'dots'     => $bowlerBalls->filter(fn ($b) => ! $b->is_wide && ! $b->is_no_ball && ! $b->is_penalty && (int) $b->runs_scored === 0)->count(),
                 'hat_trick'=> $this->hasWicketHatTrick($bowlerBalls),
             ];
         }
@@ -277,6 +285,7 @@ class MatchStatisticsService
                     'overs_bowled_balls' => $c['balls'],
                     'overs_bowled'       => $this->calculator->ballsToDecimalOvers($c['balls']),
                     'maidens'            => $c['maidens'],
+                    'dots'               => $c['dots'],
                     'runs_conceded'      => $c['conceded'],
                     'wickets'            => $c['wickets'],
                     'wides'              => $c['wides'],
@@ -722,6 +731,11 @@ class MatchStatisticsService
 
         $best = $bowling->sortBy([['wickets', 'desc'], ['runs_conceded', 'asc']])->first();
 
+        // Best batting: most runs; a not-out beats an out on the same score.
+        $top = $batting->where('dismissal_type', '!=', 'did_not_bat')
+            ->sortBy([['runs_scored', 'desc'], fn ($a, $b) => (int) in_array($b->dismissal_type, ['not_out', 'retired_hurt'], true) <=> (int) in_array($a->dismissal_type, ['not_out', 'retired_hurt'], true), ['balls_faced', 'asc']])
+            ->first();
+
         // Fielding
         $catches   = (int) $fielding->sum('catches');
         $runOuts   = (int) $fielding->sum('run_outs');
@@ -753,7 +767,12 @@ class MatchStatisticsService
                 'matches_played'           => $matchesPlayed,
                 'innings_batted'           => $innsBatted,
                 'total_runs'               => $runs,
-                'highest_score'            => (int) ($batting->max('runs_scored') ?? 0),
+                'highest_score'            => (int) ($top?->runs_scored ?? 0),
+                'highest_score_not_out'    => $top !== null && in_array($top->dismissal_type, ['not_out', 'retired_hurt'], true),
+                'highest_score_balls'      => (int) ($top?->balls_faced ?? 0),
+                'batting_dots'             => (int) $batting->sum('dots'),
+                'dot_balls'                => (int) $bowling->sum('dots'),
+                'three_wicket_hauls'       => $bowling->where('wickets', '>=', 3)->count(),
                 'balls_faced'              => $ballsFaced,
                 'not_outs'                 => $notOuts,
                 'batting_average'          => $dismissals > 0 ? round($runs / $dismissals, 2) : $runs,
@@ -793,7 +812,7 @@ class MatchStatisticsService
      ══════════════════════════════════════════════════════════════════ */
 
     /**
-     * Orange Cap (runs), Purple Cap (wickets), MVP and the rest.
+     * Top Scorer (runs, key orange_cap), Top Bowler (wickets, key purple_cap), MVP and the rest.
      *
      * The cache holds only the ordered *id lists* — models are re-hydrated on
      * every read. Caching Eloquent objects in a shared store risks getting an

@@ -9,7 +9,7 @@ class BattingScorecard extends Model
 {
     protected $fillable = [
         'innings_id', 'match_id', 'player_id', 'team_id', 'batting_position',
-        'runs_scored', 'balls_faced', 'fours', 'sixes', 'strike_rate',
+        'runs_scored', 'balls_faced', 'fours', 'sixes', 'dots', 'strike_rate',
         'dismissal_type', 'bowled_by_id', 'caught_by_id',
         'is_fifty', 'is_century', 'hat_trick_sixes', 'five_sixes_in_over',
     ];

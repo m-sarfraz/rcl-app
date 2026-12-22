@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\DisciplineController;
 use App\Http\Controllers\Api\V1\EditionController;
 use App\Http\Controllers\Api\V1\HomeController;
@@ -17,27 +18,34 @@ use Illuminate\Support\Facades\Route;
 |--------------------------------------------------------------------------
 | RCL Mobile API (v1)
 |--------------------------------------------------------------------------
-| Consumed by the React Native app. Every response comes back in the
-| ApiResponse envelope: { success, message?, data, meta?, errors? }.
+| Every response comes back in the ApiResponse envelope:
+|   { success, message?, data, meta?, errors?, code? }
 |
-| Two tiers:
-|   • public  — read-only league data, rate limited at 120 req/min
-|   • scoring — writes, gated by the 10-character passkey token
+| Tiers:
+|   • public   — read-only league data, open to guests
+|   • auth     — sign up / sign in / account
+|   • manage   — every create/edit/delete, each behind its permission
+|   • scoring  — the console, behind scoring permissions
+|
+| Deny by default: every non-GET route outside `auth/*` (sign-in itself)
+| requires a token and a permission. tests/Feature/RouteSecurityTest.php
+| fails the build if one slips through.
 */
 
 Route::prefix('v1')->middleware('throttle:api')->group(function () {
 
     /* ── Discovery ─────────────────────────────────────────────── */
     Route::get('/', fn () => ApiResponse::success([
-        'api'     => 'Royal Champions League',
-        'version' => 'v1',
-        'docs'    => url('/api/v1/settings'),
+        'api'             => 'Royal Champions League',
+        'version'         => 'v1',
+        'min_app_version' => config('rcl.min_app_version'),
     ]));
 
     Route::get('health', fn () => ApiResponse::success([
-        'status'    => 'ok',
-        'time'      => now()->toIso8601String(),
-        'database'  => 'connected',
+        'status'          => 'ok',
+        'time'            => now()->toIso8601String(),
+        'min_app_version' => config('rcl.min_app_version'),
+        'download_url'    => config('rcl.app_download_url'),
     ]));
 
     /* ── Home & config ─────────────────────────────────────────── */
@@ -59,10 +67,11 @@ Route::prefix('v1')->middleware('throttle:api')->group(function () {
     Route::get('editions/{edition}/leaderboards', [EditionController::class, 'leaderboards']);
 
     /* ── Teams & players ───────────────────────────────────────── */
-    Route::get('teams',           [TeamController::class, 'index']);
-    Route::get('teams/{team}',    [TeamController::class, 'show']);
-    Route::get('players',         [PlayerController::class, 'index']);
-    Route::get('players/{player}',[PlayerController::class, 'show']);
+    Route::get('teams',            [TeamController::class, 'index']);
+    Route::get('teams/{team}',     [TeamController::class, 'show']);
+    Route::get('players',          [PlayerController::class, 'index']);
+    Route::get('players/{player}', [PlayerController::class, 'show']);
+    Route::get('players/{player}/profile', [\App\Http\Controllers\Api\V1\BroadcastController::class, 'profile']);
 
     /* ── Statistics ────────────────────────────────────────────── */
     Route::get('stats',        [StatsController::class, 'index']);
@@ -79,43 +88,70 @@ Route::prefix('v1')->middleware('throttle:api')->group(function () {
     Route::get('vcc',      [VccController::class, 'index']);
     Route::get('sponsors', [VccController::class, 'sponsors']);
 
-    /* ── Fan polls ─────────────────────────────────────────────── */
-    Route::get('polls/{poll}',       [PollController::class, 'show']);
-    Route::post('poll/{poll}/vote',  [PollController::class, 'vote'])->middleware('throttle:20,1');
-    Route::post('polls/{poll}/vote', [PollController::class, 'vote'])->middleware('throttle:20,1');
+    /* ── Fan polls — voting needs an account, one vote each ───── */
+    Route::get('polls/{poll}', [PollController::class, 'show']);
+    Route::middleware(['app.version', 'auth:sanctum', 'app.session', 'throttle:votes'])->group(function () {
+        Route::post('polls/{poll}/vote', [PollController::class, 'vote']);
+        Route::post('poll/{poll}/vote',  [PollController::class, 'vote']);
+    });
 
     /*
     |----------------------------------------------------------------
-    | Scoring — the mobile console is the only writer in the system
+    | Accounts
+    |----------------------------------------------------------------
+    */
+    Route::prefix('auth')->middleware('app.version')->group(function () {
+        Route::middleware('throttle:auth')->group(function () {
+            Route::post('register', [AuthController::class, 'register']);
+            Route::post('login',    [AuthController::class, 'login']);
+            Route::post('google',   [AuthController::class, 'google']);
+            Route::post('forgot',   [AuthController::class, 'forgot']);
+            Route::post('reset',    [AuthController::class, 'reset']);
+        });
+
+        Route::middleware(['auth:sanctum', 'app.session'])->group(function () {
+            Route::get('me', [AuthController::class, 'me']);
+
+            Route::middleware('throttle:writes')->group(function () {
+                Route::patch('me',     [AuthController::class, 'updateProfile']);
+                Route::delete('me',    [AuthController::class, 'destroy']);
+                Route::put('phone',    [AuthController::class, 'updatePhone']);
+                Route::put('password', [AuthController::class, 'changePassword']);
+                Route::post('logout',  [AuthController::class, 'logout']);
+            });
+        });
+    });
+
+    /*
+    |----------------------------------------------------------------
+    | Management — every create/edit/delete, each behind a permission
+    |----------------------------------------------------------------
+    */
+    // Director panel — what the stream graphics show.
+    Route::prefix('broadcast')
+        ->middleware(['app.version', 'auth:sanctum', 'app.session', 'permission:broadcast.control'])
+        ->group(function () {
+            Route::get('matches/{match}', [\App\Http\Controllers\Api\V1\BroadcastController::class, 'show']);
+            Route::put('matches/{match}', [\App\Http\Controllers\Api\V1\BroadcastController::class, 'update'])->middleware('throttle:writes');
+        });
+
+    Route::prefix('manage')
+        ->middleware(['app.version', 'auth:sanctum', 'app.session', 'idempotent'])
+        ->group(base_path('routes/manage.php'));
+
+    /*
+    |----------------------------------------------------------------
+    | Scoring — signed-in users holding scoring permissions
     |----------------------------------------------------------------
     */
     Route::prefix('scoring')->group(function () {
 
-        // The one open door: passkey → token. Tightly throttled.
-        Route::post('verify', [ScoringController::class, 'verify'])
-            ->middleware('throttle:scoring-verify');
+        // Pre-1.1 builds unlock scoring with the old shared passkey. That
+        // door is closed: they now get "please update the app".
+        Route::post('verify', [ScoringController::class, 'verify'])->middleware('throttle:scoring-verify');
 
-        Route::middleware(['scoring.key', 'throttle:scoring-write'])->group(function () {
-            Route::get('session', [ScoringController::class, 'session']);
-            Route::get('matches', [ScoringController::class, 'matches']);
-
-            Route::get('matches/{match}/setup',            [ScoringController::class, 'setup']);
-            Route::get('matches/{match}/state',            [ScoringController::class, 'state']);
-            Route::post('matches/{match}/toss',            [ScoringController::class, 'toss']);
-            Route::post('matches/{match}/squad',           [ScoringController::class, 'saveSquad']);
-            Route::post('matches/{match}/quick-player',    [ScoringController::class, 'addQuickPlayer']);
-            Route::post('matches/{match}/innings',         [ScoringController::class, 'startInnings']);
-            Route::get('matches/{match}/finalize-preview', [ScoringController::class, 'finalizePreview']);
-            Route::post('matches/{match}/finalize',        [ScoringController::class, 'finalize']);
-            Route::post('matches/{match}/abandon',         [ScoringController::class, 'abandon']);
-
-            Route::post('innings/{innings}/balls',        [ScoringController::class, 'recordBall']);
-            Route::post('innings/{innings}/sync',         [ScoringController::class, 'syncBalls']);
-            Route::post('innings/{innings}/sync-full',    [ScoringController::class, 'syncFull']);
-            Route::put('innings/{innings}/balls/{uuid}',  [ScoringController::class, 'updateBall']);
-            Route::delete('innings/{innings}/balls/{uuid}', [ScoringController::class, 'deleteBall']);
-            Route::delete('innings/{innings}/balls/last', [ScoringController::class, 'undoBall']);
-        });
+        Route::middleware(['app.version', 'auth:sanctum', 'app.session', 'throttle:scoring-write', 'permission:scoring.score|scoring.edit'])
+            ->group(base_path('routes/scoring.php'));
     });
 });
 

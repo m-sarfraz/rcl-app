@@ -9,6 +9,8 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Poll extends Model
 {
+    use Concerns\LogsActivity;
+
     use SoftDeletes;
 
     protected $fillable = [

@@ -25,3 +25,10 @@ _ide_helper.php
 Homestead.json
 Homestead.yaml
 Thumbs.db
+/.playwright-mcp
+
+# Never commit env backups or database dumps
+/.env.*
+!/.env.example
+*.sql
+/req.txt
