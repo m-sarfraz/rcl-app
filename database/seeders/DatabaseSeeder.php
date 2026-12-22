@@ -20,6 +20,16 @@ class DatabaseSeeder extends Seeder
 {
     public function run(): void
     {
+        // This chain is for an EMPTY database only. On a live database it
+        // re-creates fixtures, wipes the cabinet and sponsors, and rewrites
+        // squads. On an existing database, run only the access seeders:
+        //   php artisan db:seed --class=AccessControlSeeder --force
+        //   php artisan db:seed --class=SuperAdminSeeder --force
+        if (\App\Models\CricketMatch::query()->exists() && ! env('RCL_ALLOW_FULL_SEED')) {
+            $this->command?->error('Refusing: this database already has matches. Run only AccessControlSeeder and SuperAdminSeeder.');
+            return;
+        }
+
         $this->call([
             /* ── Access control ─────────────────────────── */
             AccessControlSeeder::class,
