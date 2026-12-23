@@ -22,7 +22,7 @@ class EditionController extends Controller
 
     public function index(): JsonResponse
     {
-        $editions = Edition::withCount(['matches', 'teams'])
+        $editions = Edition::where('edition_number', '>', 0)->withCount(['matches', 'teams'])
             ->orderByDesc('edition_number')
             ->paginate(20);
 

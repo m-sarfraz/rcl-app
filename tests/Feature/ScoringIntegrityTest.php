@@ -294,9 +294,15 @@ class ScoringIntegrityTest extends TestCase
         $this->asApp($cab)->postJson("/api/v1/scoring/matches/{$this->match->id}/rebuild")->assertOk();
         $this->assertSame($this->away->id, $this->match->fresh()->winner_id, 'Rebuild re-decides the result from the balls.');
 
-        $this->asApp($cab)->postJson("/api/v1/scoring/matches/{$this->match->id}/reopen")->assertOk();
+        // Correcting a completed match needs a reason, and is recorded.
+        $this->asApp($cab)->postJson("/api/v1/scoring/matches/{$this->match->id}/reopen")->assertStatus(422);
+        $this->asApp($cab)->postJson("/api/v1/scoring/matches/{$this->match->id}/reopen", ['reason' => 'Paper scorebook shows a missing six'])->assertOk();
         $this->assertSame('live', $this->match->fresh()->status);
         $this->assertNull($this->match->fresh()->finalized_at);
+        $correction = \App\Models\MatchCorrection::where('match_id', $this->match->id)->firstOrFail();
+        $this->assertSame('Paper scorebook shows a missing six', $correction->reason);
+        $this->assertSame($this->away->id, $correction->before['winner']);
+        $this->assertNull($correction->refinalized_at);
     }
 
     #[Test]

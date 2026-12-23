@@ -15,6 +15,7 @@ use App\Http\Resources\PlayerResource;
 use App\Models\BallByBallLog;
 use App\Models\CricketMatch;
 use App\Models\Innings;
+use App\Models\MatchCorrection;
 use App\Models\MatchSquad;
 use App\Models\Player;
 use App\Models\PlayerEditionTeam;
@@ -490,8 +491,19 @@ class ScoringController extends Controller
             return ApiResponse::error('This match is already open.', 409, [], 'already_open');
         }
 
+        $reason = $request->validate(['reason' => ['required', 'string', 'min:5', 'max:500']])['reason'];
+        $before = MatchCorrection::snapshot($match);
+
         $match = $this->scoring->reopenMatch($match);
-        Audit::log('match_reopened', $match, "Match #{$match->match_number} reopened for corrections");
+
+        MatchCorrection::create([
+            'match_id'    => $match->id,
+            'user_id'     => $request->user()->id,
+            'reason'      => $reason,
+            'before'      => $before,
+            'reopened_at' => now(),
+        ]);
+        Audit::log('match_reopened', $match, "Match #{$match->match_number} reopened for corrections", ['reason' => $reason]);
 
         return ApiResponse::success(new MatchResource($match), 'Match reopened. Finalize it again when you are done.');
     }
@@ -570,6 +582,10 @@ class ScoringController extends Controller
         ], fn ($v) => $v !== null));
 
         Audit::log('match_finalized', $match, "Match #{$match->match_number} finalized", ['result' => $outcome['result']['result_description'] ?? null]);
+
+        // Closing a correction: record what the scorecard says now.
+        MatchCorrection::where('match_id', $match->id)->whereNull('refinalized_at')
+            ->update(['refinalized_at' => now(), 'after' => json_encode(MatchCorrection::snapshot($match->fresh()))]);
 
         return ApiResponse::success([
             'match'           => new MatchResource($outcome['match']),

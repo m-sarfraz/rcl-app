@@ -27,6 +27,14 @@ class CheckPermission
             return $this->deny($request, 403, __('auth.inactive'), 'account_inactive');
         }
 
+        if ($user->isFrozen()) {
+            return $this->deny($request, 403, __('auth.frozen'), 'account_frozen');
+        }
+
+        if ($user->isTeamFrozen()) {
+            return $this->deny($request, 403, __('auth.team_frozen'), 'team_frozen');
+        }
+
         if (! $user->hasAnyPermission($wanted)) {
             return $this->deny($request, 403, __('auth.forbidden'), 'forbidden');
         }

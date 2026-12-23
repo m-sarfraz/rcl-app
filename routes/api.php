@@ -65,6 +65,7 @@ Route::prefix('v1')->middleware('throttle:api')->group(function () {
     Route::get('editions/{edition}',              [EditionController::class, 'show']);
     Route::get('editions/{edition}/points-table', [EditionController::class, 'pointsTable']);
     Route::get('editions/{edition}/leaderboards', [EditionController::class, 'leaderboards']);
+    Route::get('editions/{edition}/summary',      [\App\Http\Controllers\Api\V1\Manage\SummaryController::class, 'public']);
 
     /* ── Teams & players ───────────────────────────────────────── */
     Route::get('teams',            [TeamController::class, 'index']);
@@ -86,6 +87,8 @@ Route::prefix('v1')->middleware('throttle:api')->group(function () {
 
     /* ── VCC & sponsors ────────────────────────────────────────── */
     Route::get('vcc',      [VccController::class, 'index']);
+    Route::get('meetings',      [\App\Http\Controllers\Api\V1\MeetingController::class, 'index']);
+    Route::get('meetings/{id}', [\App\Http\Controllers\Api\V1\MeetingController::class, 'show'])->whereNumber('id');
     Route::get('sponsors', [VccController::class, 'sponsors']);
 
     /* ── Fan polls — voting needs an account, one vote each ───── */

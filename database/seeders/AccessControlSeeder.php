@@ -34,6 +34,7 @@ class AccessControlSeeder extends Seeder
             $this->syncPermissions();
             $firstUpgrade = SiteSetting::get(self::MARKER) !== self::VERSION;
             $this->syncRoles($firstUpgrade);
+            $this->applyGrants();
             $this->normalisePhones();
             SiteSetting::set(self::MARKER, self::VERSION);
         });
@@ -96,6 +97,28 @@ class AccessControlSeeder extends Seeder
 
         // Locked roles carry no explicit permissions: super admin bypasses, fan has none.
         Role::whereIn('name', ['super_admin', 'fan'])->get()->each(fn (Role $r) => $r->permissions()->sync([]));
+    }
+
+    /** One-off additive grants for permissions added after v1.0.1. */
+    private function applyGrants(): void
+    {
+        $done = json_decode((string) SiteSetting::get('access_control_grants', '[]'), true) ?: [];
+        $ids = Permission::pluck('id', 'name');
+
+        foreach (Permissions::GRANTS as $version => $roles) {
+            if (in_array($version, $done, true)) {
+                continue;
+            }
+            foreach ($roles as $roleName => $perms) {
+                $role = Role::firstWhere('name', $roleName);
+                $role?->permissions()->syncWithoutDetaching(
+                    collect($perms)->map(fn ($p) => $ids[$p] ?? null)->filter()->values()
+                );
+            }
+            $done[] = $version;
+        }
+
+        SiteSetting::set('access_control_grants', json_encode(array_values($done)));
     }
 
     /** Existing free-text phones → E.164, or cleared if invalid / already taken. */

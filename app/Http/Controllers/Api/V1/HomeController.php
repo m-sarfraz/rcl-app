@@ -30,7 +30,13 @@ class HomeController extends Controller
         $currentEdition = Edition::where('is_current', true)
             ->withCount(['matches', 'teams'])
             ->first()
-            ?? Edition::orderByDesc('edition_number')->withCount(['matches', 'teams'])->first();
+            ?? Edition::where('edition_number', '>', 0)->orderByDesc('edition_number')->withCount(['matches', 'teams'])->first();
+
+        $statuses = Team::editionStatuses($currentEdition?->id);
+        $teams = Team::active()->orderBy('name')->get()->each(function (Team $t) use ($statuses) {
+            $t->edition_status = $statuses[$t->id]['status'] ?? null;
+            $t->edition_status_reason = $statuses[$t->id]['reason'] ?? null;
+        });
 
         $withTeams = ['homeTeam', 'awayTeam', 'edition'];
 
@@ -61,11 +67,21 @@ class HomeController extends Controller
             'upcoming_matches' => MatchResource::collection($upcoming),
             'recent_matches'   => MatchResource::collection($recent),
             'active_poll'      => $poll ? new PollResource($poll) : null,
-            'teams'            => TeamResource::collection(Team::active()->orderBy('name')->get()),
+            'teams'            => TeamResource::collection($teams),
+            'counts'           => [
+                'teams'     => $teams->where('edition_status', 'participating')->count() ?: $teams->count(),
+                'matches'   => (int) ($currentEdition?->matches_count ?? 0),
+                'completed' => $currentEdition ? CricketMatch::where('edition_id', $currentEdition->id)->where('status', 'completed')->count() : 0,
+                'live'      => $live->count(),
+            ],
+            'latest_meeting'   => ($m = \App\Models\Meeting::published()->orderByDesc('meeting_at')->first()) ? [
+                'id' => $m->id, 'title' => $m->title, 'meeting_at' => $m->meeting_at?->toIso8601String(),
+                'status' => $m->status, 'host' => $m->host,
+            ] : null,
             'editions'         => EditionResource::collection(
-                Edition::withCount(['matches', 'teams'])->orderByDesc('edition_number')->limit(6)->get()
+                Edition::where('edition_number', '>', 0)->withCount(['matches', 'teams'])->orderByDesc('edition_number')->limit(6)->get()
             ),
-            'vcc_members'      => VccMemberResource::collection(VccCabinet::active()->limit(8)->get()),
+            'vcc_members'      => VccMemberResource::collection(VccCabinet::active()->orderBy('display_order')->limit(30)->get()),
             'banners'          => BannerResource::collection(Banner::active()->get()),
             'ticker'           => $this->tickerItems(),
             // Top 3 of the headline boards for the home screen (cached by the service).

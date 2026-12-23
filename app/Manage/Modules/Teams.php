@@ -36,7 +36,7 @@ class Teams extends Module
 
     public function filter(Builder $query, Request $request): void
     {
-        $query->when($request->string('q')->toString(), fn ($q, $s) => $q->where(fn ($w) => $w->where('name', 'like', "%{$s}%")->orWhere('short_code', 'like', "%{$s}%")))
+        $query->where('is_placeholder', false)->when($request->string('q')->toString(), fn ($q, $s) => $q->where(fn ($w) => $w->where('name', 'like', "%{$s}%")->orWhere('short_code', 'like', "%{$s}%")))
             ->orderBy('name');
     }
 

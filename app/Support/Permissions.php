@@ -47,6 +47,7 @@ final class Permissions
                 'editions.create' => ['Add editions', 'Start a new edition of the league.'],
                 'editions.edit'   => ['Edit editions', 'Change an edition’s details and participating clubs.'],
                 'editions.delete' => ['Delete editions', 'Remove an edition.'],
+                'editions.summarise' => ['Summarise tournament', 'Fill and submit the end-of-edition summary: bans, warnings, demerits, fines, finance and awards.'],
             ],
         ],
         'teams' => [
@@ -56,6 +57,7 @@ final class Permissions
                 'teams.edit'     => ['Edit clubs', 'Change name, logo, cover photo and squad. Team-scoped roles edit only their own club.'],
                 'teams.delete'   => ['Delete clubs', 'Remove a club.'],
                 'teams.captains' => ['Assign captains', 'Assign captain and vice-captain.'],
+                'teams.status'   => ['Freeze / ban clubs', 'Mark a club banned or not participating for an edition. Its captain’s access becomes read-only at once.'],
             ],
         ],
         'players' => [
@@ -80,13 +82,15 @@ final class Permissions
             'label' => 'Finance',
             'permissions' => [
                 'finance.view'   => ['View ledger', 'See the finance ledger.'],
-                'finance.manage' => ['Manage ledger', 'Add and delete transactions.'],
+                'finance.manage' => ['Manage ledger', 'Add, edit and delete any transaction.'],
+                'finance.expense' => ['Record expenses', 'Add expenses and income at any time (with receipt photo). Cannot delete.'],
             ],
         ],
         'cabinet' => [
             'label' => 'Cabinet & Sponsors',
             'permissions' => [
                 'vcc.manage'      => ['Cabinet', 'Edit VCC cabinet members.'],
+                'meetings.manage' => ['Meetings', 'Add and edit VCC meetings and their agendas.'],
                 'sponsors.manage' => ['Sponsors', 'Add, edit and remove sponsors.'],
             ],
         ],
@@ -144,13 +148,26 @@ final class Permissions
             ]))),
             'scorer' => array_merge($scoring, ['teams.edit', 'players.create', 'players.edit']),
             'captain' => $captain,
-            'treasurer' => ['finance.view', 'finance.manage', 'fines.status'],
+            'treasurer' => ['finance.view', 'finance.manage', 'finance.expense', 'fines.status'],
             'disciplinary_committee' => ['fines.manage', 'fines.status', 'demerits.manage', 'bans.manage', 'suspensions.manage'],
             'team_manager' => ['teams.edit', 'players.create', 'players.edit'],
             'umpire' => [],
             'fan' => [],
         ];
     }
+
+    /**
+     * Permissions added after v1.0.1 are granted to existing roles once, per
+     * catalogue version, without touching anything the super admin ticked.
+     *
+     * @return array<string, array<string, string[]>> version → role → permissions
+     */
+    public const GRANTS = [
+        '4' => [
+            'senior_cabinet' => ['meetings.manage', 'teams.status'],
+            'treasurer'      => ['finance.expense'],
+        ],
+    ];
 
     /** Roles that exist out of the box. `locked` roles cannot have permissions edited. */
     public const ROLES = [

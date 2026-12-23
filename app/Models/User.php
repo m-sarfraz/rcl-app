@@ -38,6 +38,7 @@ class User extends Authenticatable
             'password'             => 'hashed',
             'is_active'            => 'boolean',
             'must_change_password' => 'boolean',
+            'frozen_at'            => 'datetime',
         ];
     }
 
@@ -67,12 +68,16 @@ class User extends Authenticatable
 
     public function hasPermission(string $permission): bool
     {
-        if (! $this->is_active) {
+        if (! $this->is_active || $this->isFrozen()) {
             return false;
         }
 
         if ($this->isSuperAdmin()) {
             return true;
+        }
+
+        if ($this->isTeamFrozen()) {
+            return false;
         }
 
         return in_array($permission, $this->permissionNames(), true);
@@ -106,9 +111,61 @@ class User extends Authenticatable
         return $teamId !== null && (int) $this->team_id === (int) $teamId;
     }
 
+    /** Account frozen by the super admin: signed in, view only. */
+    public function isFrozen(): bool
+    {
+        return $this->frozen_at !== null && ! $this->isSuperAdmin();
+    }
+
+    private ?bool $teamFrozenMemo = null;
+
+    /**
+     * A team-scoped role (Captain) loses every write the moment their club is
+     * closed, or banned / withdrawn for the current edition. Checked on each
+     * request, so there is nothing to revoke and nothing to wait for.
+     */
+    public function isTeamFrozen(): bool
+    {
+        if ($this->teamFrozenMemo !== null) {
+            return $this->teamFrozenMemo;
+        }
+
+        if (! $this->role?->team_scoped || $this->team_id === null) {
+            return $this->teamFrozenMemo = false;
+        }
+
+        $team = $this->team;
+        if (! $team || ! $team->is_active) {
+            return $this->teamFrozenMemo = true;
+        }
+
+        $edition = Edition::current()->value('id');
+        $status = $edition ? \Illuminate\Support\Facades\DB::table('edition_teams')
+            ->where('edition_id', $edition)->where('team_id', $team->id)->value('status') : null;
+
+        return $this->teamFrozenMemo = in_array($status, ['banned', 'withdrawn'], true);
+    }
+
+    /** Why this account is view-only, or null. */
+    public function freezeReason(): ?string
+    {
+        if (! $this->is_active) {
+            return 'account_inactive';
+        }
+        if ($this->isFrozen()) {
+            return 'account_frozen';
+        }
+
+        return $this->isTeamFrozen() ? 'team_frozen' : null;
+    }
+
     /** @return string[] */
     public function permissionNames(): array
     {
+        if (! $this->is_active || $this->isFrozen() || $this->isTeamFrozen()) {
+            return [];
+        }
+
         if ($this->isSuperAdmin()) {
             return Permissions::all();
         }

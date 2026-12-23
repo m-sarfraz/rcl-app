@@ -2,378 +2,155 @@
 
 namespace App\Console\Commands;
 
-use App\Models\BallByBallLog;
-use App\Models\BattingScorecard;
-use App\Models\BowlingScorecard;
 use App\Models\CricketMatch;
 use App\Models\Edition;
-use App\Models\Innings;
-use App\Models\MatchSquad;
 use App\Models\Player;
-use App\Models\PlayerEditionTeam;
 use App\Models\Team;
+use App\Models\User;
 use Illuminate\Console\Command;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 
+/**
+ * Practice matches for trying the scoring console, the live page, the
+ * summary scorecard and the broadcast graphics end to end.
+ *
+ * Everything lives apart from the real league, so nothing here can touch
+ * real stats:
+ *  - a "Practice (demo)" edition (number 0), never current, hidden publicly;
+ *  - two demo clubs (inactive placeholders: not in Teams, filters or pickers);
+ *  - demo players (inactive: not in player lists or search);
+ *  - the match is flagged is_demo: only staff with scoring rights see it.
+ *
+ *   php artisan match:demo                      new practice match, 5 overs
+ *   php artisan match:demo --overs=3
+ *   php artisan match:demo --assign=03001234567 check that this user can score it
+ *   php artisan match:demo --delete             remove every practice match and demo record
+ */
 class DemoMatchCommand extends Command
 {
-    /**
-     * The name and signature of the console command.
-     *
-     * Usage:
-     *   php artisan match:demo --create   (creates live demo match at first place)
-     *   php artisan match:demo --delete   (safely removes the demo match & related records)
-     *   php artisan match:demo --fresh    (wipes existing demo match and creates fresh one)
-     */
     protected $signature = 'match:demo
-                            {--create : Create the live demo match for live scoring test}
-                            {--delete : Safely delete the demo match and its test records}
-                            {--fresh  : Delete existing demo match first if present, then recreate}';
+                            {--overs=5 : Overs per side (1–20)}
+                            {--assign= : Phone or email of the user who will score it}
+                            {--delete : Remove all practice matches, demo clubs and demo players}';
 
-    /**
-     * The console command description.
-     */
-    protected $description = 'Create or delete a demo live match for testing the live scorecard and mobile scoring console';
+    protected $description = 'Create (or delete) a practice match that never counts in league stats';
+
+    private const TEAMS = [
+        'DML' => ['Demo Lions',  '#F59E0B', '#7C2D12', ['Aamir', 'Bilal', 'Danish', 'Ehsan', 'Faraz', 'Ghulam', 'Haris', 'Imran', 'Junaid', 'Kashif', 'Luqman', 'Moin']],
+        'DMT' => ['Demo Tigers', '#0EA5E9', '#0C4A6E', ['Nabeel', 'Owais', 'Pervaiz', 'Qasim', 'Rizwan', 'Saad', 'Tahir', 'Usman', 'Waqar', 'Yasir', 'Zafar', 'Adeel']],
+    ];
 
     public function handle(): int
     {
-        $create = $this->option('create');
-        $delete = $this->option('delete');
-        $fresh  = $this->option('fresh');
-
-        if ($delete) {
-            return $this->deleteDemoMatch();
+        if ($this->option('delete')) {
+            return $this->deleteAll();
         }
 
-        if ($fresh) {
-            $this->deleteDemoMatch(silent: true);
-            return $this->createDemoMatch();
-        }
+        $overs = max(1, min(20, (int) $this->option('overs')));
 
-        if ($create) {
-            return $this->createDemoMatch();
-        }
+        $match = DB::transaction(function () use ($overs) {
+            $edition = Edition::firstOrCreate(
+                ['edition_number' => 0],
+                ['name' => 'Practice (demo)', 'host_village' => 'Practice', 'status' => 'completed', 'is_current' => false,
+                 'description' => 'Practice matches. Never counted in league stats.']
+            );
 
-        // Default behavior if no flag passed:
-        $existing = CricketMatch::withTrashed()
-            ->where(function ($q) {
-                $q->where('match_number', 'DEMO')
-                  ->orWhere('notes', 'like', '%[DEMO_MATCH]%');
-            })
-            ->first();
+            $teams = [];
+            foreach (self::TEAMS as $code => [$name, $primary, $secondary, $players]) {
+                $team = Team::withoutGlobalScopes()->firstOrNew(['short_code' => $code]);
+                $team->fill([
+                    'name' => $name, 'village_name' => 'Practice', 'primary_color' => $primary,
+                    'secondary_color' => $secondary, 'is_active' => false, 'is_placeholder' => true,
+                    'description' => 'Demo club for practice matches.',
+                ])->save();
+                DB::table('edition_teams')->updateOrInsert(
+                    ['edition_id' => $edition->id, 'team_id' => $team->id],
+                    ['status' => 'participating', 'updated_at' => now(), 'created_at' => now()]
+                );
 
-        if ($existing) {
-            $this->warn("A demo match already exists (ID #{$existing->id}, Status: {$existing->status}).");
-            $this->line("Run with <info>php artisan match:demo --delete</info> to remove it.");
-            $this->line("Run with <info>php artisan match:demo --fresh</info> to recreate it from scratch.\n");
-            $this->displayMatchDetails($existing);
-            return 0;
-        }
-
-        // If none exists, create it
-        return $this->createDemoMatch();
-    }
-
-    /**
-     * Create the live demo match with squads, toss, innings, and deliveries.
-     */
-    protected function createDemoMatch(): int
-    {
-        $existing = CricketMatch::withTrashed()
-            ->where(function ($q) {
-                $q->where('match_number', 'DEMO')
-                  ->orWhere('notes', 'like', '%[DEMO_MATCH]%');
-            })
-            ->first();
-
-        if ($existing) {
-            if ($existing->trashed()) {
-                $existing->restore();
-            }
-            $this->info("Demo match already exists (ID #{$existing->id}).");
-            $this->displayMatchDetails($existing);
-            return 0;
-        }
-
-        $edition = Edition::where('is_current', true)->first()
-            ?? Edition::orderByDesc('edition_number')->first();
-
-        if (! $edition) {
-            $this->error('No tournament edition found in database.');
-            return 1;
-        }
-
-        // Teams: 183 (Sholah CC) & 355 (United CC), or fallback to active teams
-        $homeTeam = Team::where('short_code', '183')->first()
-            ?? Team::active()->where('id', 15)->first()
-            ?? Team::active()->first();
-
-        $awayTeam = Team::where('short_code', '355')->first()
-            ?? Team::active()->where('id', 7)->first()
-            ?? Team::active()->where('id', '!=', $homeTeam->id)->first();
-
-        if (! $homeTeam || ! $awayTeam) {
-            $this->error('Could not find suitable teams to create the demo match.');
-            return 1;
-        }
-
-        // Roster / Players
-        $homePlayers = PlayerEditionTeam::with('player')
-            ->where('team_id', $homeTeam->id)
-            ->where('edition_id', $edition->id)
-            ->get()
-            ->pluck('player')
-            ->filter();
-
-        if ($homePlayers->count() < 11) {
-            $extraHome = Player::where('deleted_at', null)->take(11)->get();
-            $homePlayers = $homePlayers->concat($extraHome)->unique('id')->take(11);
-        }
-
-        $awayPlayers = PlayerEditionTeam::with('player')
-            ->where('team_id', $awayTeam->id)
-            ->where('edition_id', $edition->id)
-            ->get()
-            ->pluck('player')
-            ->filter();
-
-        if ($awayPlayers->count() < 11) {
-            $extraAway = Player::where('deleted_at', null)->whereNotIn('id', $homePlayers->pluck('id'))->take(11)->get();
-            $awayPlayers = $awayPlayers->concat($extraAway)->unique('id')->take(11);
-        }
-
-        // Specific match players (matching reference graphic if available)
-        $striker = Player::where('name', 'like', '%Rafaqat%')->first() ?? $homePlayers->first();
-        $nonStriker = Player::where('name', 'like', '%Mujahid%')->first() ?? $homePlayers->skip(1)->first();
-        $bowler = Player::where('name', 'like', '%Faisal%')->first() ?? $awayPlayers->first();
-
-        $match = DB::transaction(function () use (
-            $edition, $homeTeam, $awayTeam, $homePlayers, $awayPlayers, $striker, $nonStriker, $bowler
-        ) {
-            // 1. Create Match - scheduled before other matches so it ranks #1 at the top of live/fixtures list
-            $m = CricketMatch::create([
-                'edition_id'         => $edition->id,
-                'home_team_id'       => $homeTeam->id,
-                'away_team_id'       => $awayTeam->id,
-                'match_number'       => 'DEMO',
-                'match_type'         => 'group',
-                'venue'              => 'Chak No 183 Stadium',
-                'scheduled_at'       => now()->subMinutes(20),
-                'status'             => 'live',
-                'overs_per_side'     => 10,
-                'toss_winner_id'     => $awayTeam->id,
-                'toss_decision'      => 'field',
-                'is_super_over'      => false,
-                'notes'              => '[DEMO_MATCH] 183 | 355 WON THE TOSS AND DECIDED TO BOWL FIRST',
-            ]);
-
-            // 2. Named Squads for both teams
-            foreach ($homePlayers->values() as $idx => $p) {
-                MatchSquad::create([
-                    'match_id'         => $m->id,
-                    'team_id'          => $homeTeam->id,
-                    'player_id'        => $p->id,
-                    'batting_order'    => $idx + 1,
-                    'is_captain'       => $idx === 0,
-                    'is_wicket_keeper' => $idx === 1,
-                ]);
+                foreach ($players as $i => $first) {
+                    $player = Player::firstOrCreate(
+                        ['name' => "{$first} ({$name})", 'father_name' => 'Demo'],
+                        ['role' => $i < 5 ? 'batsman' : ($i < 8 ? 'all_rounder' : 'bowler'), 'batting_style' => 'right_hand',
+                         'bowling_style' => 'right_arm_medium', 'bowling_action_status' => 'legal', 'is_active' => false]
+                    );
+                    // The roster table the app reads (PlayerEditionTeam) is player_team_editions.
+                    DB::table('player_team_editions')->updateOrInsert(
+                        ['player_id' => $player->id, 'edition_id' => $edition->id],
+                        ['team_id' => $team->id,
+                         'created_at' => now(), 'updated_at' => now()]
+                    );
+                }
+                $teams[] = $team;
             }
 
-            foreach ($awayPlayers->values() as $idx => $p) {
-                MatchSquad::create([
-                    'match_id'         => $m->id,
-                    'team_id'          => $awayTeam->id,
-                    'player_id'        => $p->id,
-                    'batting_order'    => $idx + 1,
-                    'is_captain'       => $idx === 0,
-                    'is_wicket_keeper' => $idx === 1,
-                ]);
-            }
+            $n = CricketMatch::withoutGlobalScopes()->where('is_demo', true)->count() + 1;
 
-            // 3. Innings 1 (Current Innings: 39-0 in 1.5 overs)
-            $innings = Innings::create([
-                'match_id'          => $m->id,
-                'batting_team_id'   => $homeTeam->id,
-                'bowling_team_id'   => $awayTeam->id,
-                'innings_number'    => 1,
-                'total_runs'        => 39,
-                'total_wickets'     => 0,
-                'total_balls'       => 11,
-                'overs_faced'       => 1.5,
-                'run_rate'          => 21.27,
-                'extras_wides'      => 0,
-                'extras_no_balls'   => 0,
-                'extras_byes'       => 0,
-                'extras_leg_byes'   => 0,
-                'extras_penalty'    => 0,
-                'is_completed'      => false,
+            return CricketMatch::create([
+                'edition_id'       => $edition->id,
+                'home_team_id'     => $teams[0]->id,
+                'away_team_id'     => $teams[1]->id,
+                'match_number'     => 'DEMO-'.$n,
+                'match_type'       => 'group',
+                'venue'            => 'Practice ground',
+                'scheduled_at'     => now(),
+                'status'           => 'upcoming',
+                'overs_per_side'   => $overs,
+                'players_per_side' => 11,
+                'is_demo'          => true,
+                'notes'            => 'Practice match — not counted in stats.',
             ]);
-
-            // 4. Batting Scorecards
-            // Striker: 19 runs off 7 balls
-            BattingScorecard::create([
-                'innings_id'       => $innings->id,
-                'match_id'         => $m->id,
-                'player_id'        => $striker->id,
-                'team_id'          => $homeTeam->id,
-                'batting_position' => 1,
-                'runs_scored'      => 19,
-                'balls_faced'      => 7,
-                'fours'            => 2,
-                'sixes'            => 1,
-                'strike_rate'      => 271.43,
-                'dismissal_type'   => 'not_out',
-            ]);
-
-            // Non-Striker: 17 runs off 4 balls
-            BattingScorecard::create([
-                'innings_id'       => $innings->id,
-                'match_id'         => $m->id,
-                'player_id'        => $nonStriker->id,
-                'team_id'          => $homeTeam->id,
-                'batting_position' => 2,
-                'runs_scored'      => 17,
-                'balls_faced'      => 4,
-                'fours'            => 2,
-                'sixes'            => 1,
-                'strike_rate'      => 425.0,
-                'dismissal_type'   => 'not_out',
-            ]);
-
-            // 5. Bowling Scorecard: Bowler 0-17 in 0.5 overs (5 balls)
-            BowlingScorecard::create([
-                'innings_id'         => $innings->id,
-                'match_id'           => $m->id,
-                'player_id'          => $bowler->id,
-                'team_id'            => $awayTeam->id,
-                'overs_bowled_balls' => 5,
-                'overs_bowled'       => 0.5,
-                'maidens'            => 0,
-                'runs_conceded'      => 17,
-                'wickets'            => 0,
-                'wides'              => 0,
-                'no_balls'           => 0,
-                'economy'            => 20.4,
-            ]);
-
-            // 6. Ball by Ball logs (Outcome sequence: 1, 4, 6, 1, 4, 0)
-            $deliveries = [
-                ['runs' => 1, 'is_four' => false, 'is_six' => false, 'batsman' => $striker,    'comm' => '1 run taken, clipped towards mid-wicket.'],
-                ['runs' => 4, 'is_four' => true,  'is_six' => false, 'batsman' => $nonStriker, 'comm' => 'FOUR! Slashed backward of point.'],
-                ['runs' => 6, 'is_four' => false, 'is_six' => true,  'batsman' => $nonStriker, 'comm' => 'SIX! Dispatched high over deep mid-wicket!'],
-                ['runs' => 1, 'is_four' => false, 'is_six' => false, 'batsman' => $nonStriker, 'comm' => 'Single pushed into the off-side.'],
-                ['runs' => 4, 'is_four' => true,  'is_six' => false, 'batsman' => $striker,    'comm' => 'FOUR! Driven beautifully past mid-off.'],
-                ['runs' => 0, 'is_four' => false, 'is_six' => false, 'batsman' => $striker,    'comm' => 'Dot ball to conclude the spell, beaten by pace.'],
-            ];
-
-            $runningScore = 23;
-            foreach ($deliveries as $idx => $d) {
-                $runningScore += $d['runs'];
-                BallByBallLog::create([
-                    'client_uuid'                => (string) Str::uuid(),
-                    'innings_id'                 => $innings->id,
-                    'match_id'                   => $m->id,
-                    'bowler_id'                  => $bowler->id,
-                    'batsman_id'                 => $d['batsman']->id,
-                    'non_striker_id'             => ($d['batsman']->id === $striker->id) ? $nonStriker->id : $striker->id,
-                    'over_number'                => 1,
-                    'ball_number'                => $idx + 1,
-                    'runs_scored'                => $d['runs'],
-                    'is_wicket'                  => false,
-                    'is_wide'                    => false,
-                    'is_no_ball'                 => false,
-                    'is_bye'                     => false,
-                    'is_leg_bye'                 => false,
-                    'is_penalty'                 => false,
-                    'extra_runs'                 => 0,
-                    'is_four'                    => $d['is_four'],
-                    'is_six'                     => $d['is_six'],
-                    'batting_team_score_after'   => $runningScore,
-                    'batting_team_wickets_after' => 0,
-                    'commentary'                 => $d['comm'],
-                ]);
-            }
-
-            Cache::forget("live_match_{$m->id}");
-
-            return $m;
         });
 
-        $this->info(" Demo match created successfully at the #1 position!");
-        $this->displayMatchDetails($match);
+        $this->info("Practice match #{$match->id} ({$match->match_number}): Demo Lions v Demo Tigers, {$overs} overs.");
+        $this->line('Open the app → Tools → Score → it is listed under Upcoming (tag DEMO).');
+        $this->line('Graphics: Tools → Graphics on the same match. OBS URL: '.url("/embed/match/{$match->id}"));
+        $this->line('Only staff with scoring rights see it; it never counts in stats. Remove with --delete.');
 
-        return 0;
-    }
-
-    /**
-     * Safely delete the demo match and all its associated test data.
-     */
-    protected function deleteDemoMatch(bool $silent = false): int
-    {
-        $matches = CricketMatch::withTrashed()
-            ->where(function ($q) {
-                $q->where('match_number', 'DEMO')
-                  ->orWhere('notes', 'like', '%[DEMO_MATCH]%');
-            })
-            ->get();
-
-        if ($matches->isEmpty()) {
-            if (! $silent) {
-                $this->warn('No demo match found in database to delete.');
-            }
-            return 0;
+        if ($who = $this->option('assign')) {
+            $this->reportScorer((string) $who);
         }
 
-        foreach ($matches as $m) {
-            $id = $m->id;
-            DB::transaction(function () use ($m, $id) {
-                BallByBallLog::where('match_id', $id)->delete();
-                BattingScorecard::where('match_id', $id)->delete();
-                BowlingScorecard::where('match_id', $id)->delete();
-                MatchSquad::where('match_id', $id)->delete();
-                Innings::where('match_id', $id)->delete();
-                Cache::forget("live_match_{$id}");
-                $m->forceDelete();
-            });
-
-            if (! $silent) {
-                $this->info(" Deleted demo match #{$id} and all related test data. Tournament schedule untouched.");
-            }
-        }
-
-        return 0;
+        return self::SUCCESS;
     }
 
-    /**
-     * Display match details, mobile routes and URLs.
-     */
-    protected function displayMatchDetails(CricketMatch $match): void
+    private function reportScorer(string $who): void
     {
-        $match->loadMissing(['homeTeam', 'awayTeam', 'innings']);
-        $home = $match->homeTeam?->name ?? 'Team 1';
-        $away = $match->awayTeam?->name ?? 'Team 2';
-        $homeCode = $match->homeTeam?->short_code ?? '183';
-        $awayCode = $match->awayTeam?->short_code ?? '355';
+        $user = User::where('email', $who)->orWhere('phone', \App\Support\Phone::normalize($who) ?? $who)->first();
 
-        $this->table(
-            ['Key', 'Value'],
-            [
-                ['Match ID', (string) $match->id],
-                ['Status', strtoupper($match->status)],
-                ['Teams', "{$home} ({$homeCode}) vs {$away} ({$awayCode})"],
-                ['Scoreline', "39-0 (1.5 / 10 ov)"],
-                ['Toss', "{$homeCode} | {$awayCode} won toss & elected to bowl"],
-                ['App Live Route', "app/live/{$match->id}"],
-                ['App Score Route', "app/score/{$match->id}"],
-                ['Scoring access', 'Sign in to the app with a Scorer account'],
-                ['Web Broadcast URL', url("/embed/match/{$match->id}?layout=overlay&transparent=1")],
-                ['API Endpoint', url("/api/v1/matches/{$match->id}/live")],
-            ]
-        );
+        if (! $user) {
+            $this->warn("No account found for {$who}.");
+        } elseif ($user->hasAnyPermission(['scoring.score', 'scoring.edit'])) {
+            $this->info("{$user->name} can score this match.");
+        } else {
+            $this->warn("{$user->name} has no scoring permission. Give their role \"Score matches\" in the web admin first.");
+        }
+    }
 
-        $this->line("\n<comment>To delete this demo match anytime, simply run:</comment>");
-        $this->line("  <info>php artisan match:demo --delete</info>\n");
+    private function deleteAll(): int
+    {
+        $ids = CricketMatch::withoutGlobalScopes()->where('is_demo', true)->pluck('id');
+
+        DB::transaction(function () use ($ids) {
+            // Ball logs, innings, scorecards and squads cascade with the match.
+            CricketMatch::withoutGlobalScopes()->whereIn('id', $ids)->get()->each(fn ($m) => $m->forceDelete());
+
+            $edition = Edition::where('edition_number', 0)->first();
+            if ($edition) {
+                DB::table('player_edition_stats')->where('edition_id', $edition->id)->delete();
+                DB::table('player_team_editions')->where('edition_id', $edition->id)->delete();
+                DB::table('player_edition_teams')->where('edition_id', $edition->id)->delete();
+            }
+
+            Player::withTrashed()->where('father_name', 'Demo')->where('is_active', false)
+                ->where(fn ($q) => $q->where('name', 'like', '%(Demo Lions)')->orWhere('name', 'like', '%(Demo Tigers)'))
+                ->get()->each(fn ($p) => $p->forceDelete());
+            Team::withoutGlobalScopes()->whereIn('short_code', array_keys(self::TEAMS))->get()->each(fn ($t) => $t->forceDelete());
+            $edition?->forceDelete();
+        });
+
+        $this->info("Removed {$ids->count()} practice match(es) and all demo clubs and players.");
+
+        return self::SUCCESS;
     }
 }

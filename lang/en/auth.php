@@ -7,6 +7,8 @@ return [
     'unauthenticated'  => 'Please sign in to continue.',
     'forbidden'        => 'You don’t have permission to do that.',
     'inactive'         => 'This account has been deactivated. Contact the league office.',
+    'frozen'           => 'Your account is view-only for now. Contact the league office.',
+    'team_frozen'      => 'Your club is not active in this edition, so your access is view-only.',
     'phone_invalid'    => 'Enter a valid phone number.',
     'phone_taken'      => 'An account already uses this phone number.',
     'email_taken'      => 'An account already uses this email.',

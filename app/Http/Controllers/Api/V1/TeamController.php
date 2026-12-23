@@ -19,12 +19,25 @@ use Illuminate\Http\Request;
 
 class TeamController extends Controller
 {
+    /**
+     * Active clubs with their status in the current edition. Participating
+     * clubs first; banned / withdrawn / not entered after, so the app can show
+     * "Not participating this edition" with the reason.
+     */
     public function index(): JsonResponse
     {
+        $statuses = Team::editionStatuses(Edition::where('is_current', true)->value('id'));
+
         $teams = Team::active()
             ->withCount('players')
             ->orderBy('name')
-            ->get();
+            ->get()
+            ->each(function (Team $t) use ($statuses) {
+                $t->edition_status = $statuses[$t->id]['status'] ?? null;
+                $t->edition_status_reason = $statuses[$t->id]['reason'] ?? null;
+            })
+            ->sortBy(fn (Team $t) => $t->edition_status === 'participating' ? 0 : 1)
+            ->values();
 
         return ApiResponse::success(TeamResource::collection($teams));
     }

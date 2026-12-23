@@ -41,6 +41,13 @@ class AccountResource extends JsonResource
             'needs_phone'          => $this->phone === null,
             'must_change_password' => (bool) $this->must_change_password,
             'has_password'         => $this->password !== null,
+            // Why the account is view-only right now (null = full access).
+            'read_only'            => $this->freezeReason(),
+            'read_only_message'    => match ($this->freezeReason()) {
+                'account_frozen' => __('auth.frozen'),
+                'team_frozen'    => __('auth.team_frozen'),
+                default          => null,
+            },
         ];
     }
 }

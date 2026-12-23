@@ -22,6 +22,7 @@ final class Registry
         Modules\Polls::class,
         Modules\Notices::class,
         Modules\Banners::class,
+        Modules\Meetings::class,
     ];
 
     /** @return array<string, Module> keyed by URL segment */

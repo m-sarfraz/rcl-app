@@ -38,8 +38,8 @@ class ActionsController extends Controller
     {
         return ApiResponse::success([
             'current_edition_id' => Roster::currentEditionId(),
-            'editions' => Edition::orderByDesc('edition_number')->get(['id', 'name', 'edition_number', 'is_current', 'status']),
-            'teams'    => Team::orderBy('name')->get(['id', 'name', 'short_code', 'logo', 'is_active']),
+            'editions' => Edition::where('edition_number', '>', 0)->orderByDesc('edition_number')->get(['id', 'name', 'edition_number', 'is_current', 'status']),
+            'teams'    => Team::real()->orderBy('name')->get(['id', 'name', 'short_code', 'logo', 'is_active', 'primary_color']),
             'modules'  => collect(Registry::all())->map(fn ($m) => $m->permissions() + ['view' => $m->viewPermission()]),
             'enums'    => [
                 'match_type'     => ['group', 'quarter_final', 'semi_final', 'final'],
@@ -47,7 +47,9 @@ class ActionsController extends Controller
                 'batting_style'  => ['right_hand', 'left_hand'],
                 'bowling_style'  => ['right_arm_fast', 'right_arm_medium', 'right_arm_spin', 'left_arm_fast', 'left_arm_medium', 'left_arm_spin', 'none'],
                 'violation_type' => ['code_of_conduct', 'chucking', 'disciplinary_card', 'misconduct', 'other'],
-                'finance_category' => ['entry_fee', 'sponsorship', 'umpire_fee', 'scorer_fee', 'groundsman_fee', 'equipment', 'prize_money', 'fine_collection', 'other'],
+                'finance_category' => \App\Manage\Modules\Finance::CATEGORIES,
+                'meeting_status' => ['scheduled', 'held', 'cancelled'],
+                'team_status'    => ['participating', 'banned', 'withdrawn'],
                 'sponsor_tier'   => ['title', 'gold', 'silver', 'general'],
                 'notice_type'    => ['info', 'live_update', 'suspension', 'fine', 'announcement'],
                 'result_type'    => ['runs', 'wickets', 'tie', 'no_result', 'super_over'],

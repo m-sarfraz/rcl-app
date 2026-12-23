@@ -43,6 +43,7 @@ class MatchResource extends JsonResource
 
             'man_of_match_player_id' => $this->man_of_match_player_id ? (int) $this->man_of_match_player_id : null,
             'is_super_over'      => (bool) $this->is_super_over,
+            'is_demo'                => (bool) $this->is_demo,
 
             'innings_summary'    => $this->when(
                 $this->relationLoaded('innings'),

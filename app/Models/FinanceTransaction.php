@@ -15,7 +15,7 @@ class FinanceTransaction extends Model
     protected $fillable = [
         'edition_id', 'type', 'category', 'description', 'amount',
         'team_id', 'match_id', 'reference_number', 'transaction_date',
-        'recorded_by', 'notes',
+        'recorded_by', 'notes', 'receipt_path',
     ];
 
     protected $casts = [
